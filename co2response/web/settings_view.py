@@ -306,12 +306,13 @@ class SettingsView:
     def _alarms(self, s: Snapshot, key_only: bool = False):
         a = s.settings.alarms
         if key_only:
-            return (json.dumps(dataclasses.asdict(a)), s.audio_armed)
+            return (json.dumps(dataclasses.asdict(a)), s.audio_armed, s.alarms_off)
         return (
             '<div style="max-width:720px"><h2>Alarms</h2><p class="lead">CO2 limits, delays and audio. Changes apply immediately. Technical alarms (no data, sensor at rail, device disconnected) are always on.</p>'
             '<p class="note">The warning limit tells the operator the end of the test is near; the stop limit says to turn the valve back to room air now.</p>'
             f'{alarm_form_html(a, "settings", s)}<div class="row-actions" style="margin-top:14px">{btn("Audio armed" if s.audio_armed else "Arm audio", "arm-audio", "btn" if s.audio_armed else "btn primary")}'
-            f'{btn("Test alarm (high, then medium tone)", "test-alarm")}</div></div>'
+            f'{btn("Test alarm (high, then medium tone)", "test-alarm")}'
+            f'{btn("Turn alarms back on", "arm-alarms", "btn primary") if s.alarms_off else btn("Turn alarms off…", "alarms-off")}</div></div>'
         )
 
     def _display(self, s: Snapshot, key_only: bool = False):

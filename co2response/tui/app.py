@@ -227,14 +227,20 @@ class StatusBar(Static):
 
 class AlarmBar(Static):
     def draw(self, s: Snapshot, flash: bool) -> None:
-        active = [a for a in s.alarms if a.state == "active" and a.id != "audioOff"]
+        active = [a for a in s.alarms if a.state == "active" and a.id not in ("audioOff", "alarmsOff")]
+        off = Text(" ALARMS OFF ", "bold red3 on grey11") if s.alarms_off else None
         if not active:
             t = Text(" No alarms", "green3")
-            if not s.audio_armed:
+            if off is not None:
+                t = off + Text("  nothing sounds or flashes: press d to turn the alarms back on", "grey62")
+            elif not s.audio_armed:
                 t.append("   · alarm sound off (no sound output): the board's buzzer and the screen still alarm", "grey50")
             self.update(t)
             return
         t = Text(no_wrap=True, overflow="ellipsis")
+        if off is not None:
+            t.append_text(off)
+            t.append(" ")
         for a in active[:3]:
             st = PRIORITY_STYLE.get(a.priority, "bold")
             if flash and not a.acknowledged and a.priority == "high":
@@ -547,6 +553,7 @@ class MonitorApp(App):
         Binding("x", "emergency", "STOP"),
         Binding("m", "mark", "Mark"),
         Binding("space", "silence", "Silence"),
+        Binding("d", "alarms_off", "Alarms on/off", show=False),
         Binding("c", "record", "Record"),
         Binding("v", "view", "Graph"),
         Binding("f", "freeze", "Freeze", show=False),
@@ -601,6 +608,8 @@ class MonitorApp(App):
         self._epoch = -1
         self._flash = False
         self._last_print = ""
+        #: when d was last pressed to turn the alarms off (it must be pressed twice)
+        self._off_asked = -1e9
 
     def _bell(self) -> None:
         out = sys.__stdout__
@@ -728,11 +737,12 @@ class MonitorApp(App):
         e.tick()
         self._flash = not self._flash
         s = e.snapshot()
+        flash = self._flash and not s.alarms_off  # turned off: shown, but not flashing
         self.w_status.draw(s, e)
-        self.w_alarms.draw(s, self._flash)
+        self.w_alarms.draw(s, flash)
         self.w_test.draw(s, e)
         self._arrange(s.single_flow, s.settings.spo2.enabled)
-        draw_tiles(self.w_tiles, s, self._flash, s.single_flow)
+        draw_tiles(self.w_tiles, s, flash, s.single_flow)
         self.w_graph.draw(s, e, self.graph_mode)
         self._scales = s
 
@@ -908,6 +918,23 @@ class MonitorApp(App):
 
     def action_silence(self) -> None:
         self.engine.toggle_silence()
+
+    def action_alarms_off(self) -> None:
+        """d turns the alarms back on, or (pressed twice within 3 s) turns them off."""
+        e = self.engine
+        if e.alarms.is_disarmed():
+            e.arm_alarms()
+            self._off_asked = -1e9
+            self.notify("Alarms back on", timeout=3)
+            return
+        now = time.monotonic()
+        if now - self._off_asked > 3:
+            self._off_asked = now
+            self.notify("Press d again to turn the alarms off: nothing will sound or flash until you press d once more", severity="warning", timeout=3)
+            return
+        self._off_asked = -1e9
+        e.disarm_alarms()
+        self.notify("ALARMS OFF: press d to turn them back on", severity="error", timeout=6)
 
     def action_freeze(self) -> None:
         self.engine.set_frozen(not self.engine.frozen)

@@ -135,7 +135,7 @@ uses the same lines, checksums, sequence numbers, heartbeat and commands, with t
 
 | Command | Reply | Effect |
 | --- | --- | --- |
-| `ALARM 0`, `ALARM 1`, `ALARM 2` | `A,ALARM,<n>` | The board's alarm LED and buzzer: off; LED blinking (a medium alarm); LED on and buzzer pulsing (a high alarm). The app sends it whenever its alarm level changes and every 5 s. A silenced high alarm is sent as 1. |
+| `ALARM 0`, `ALARM 1`, `ALARM 2` | `A,ALARM,<n>` | The board's alarm LED and buzzer: off; LED blinking (a medium alarm); LED on and buzzer pulsing (a high alarm). The app sends it whenever its alarm level changes and every 5 s. A silenced high alarm is sent as 1. With the alarms turned off by the operator, 0 is sent whatever is alarming. |
 | `PUMP 0`, `PUMP 1`, `PUMP <2-255>` | `A,PUMP,<on>,<duty>` | The sample pump (Q1, D10): off, on, or on at that PWM duty (kept until the board restarts; the default is `PUMP_DUTY` in `config.h`). It also starts with `START` and stops with `STOP`. |
 | `CO2ZERO AIR`, `CO2ZERO N2` | `A,CO2ZERO,AIR` / `A,CO2ZERO,N2` | Zero the SprintIR-R with its sample line in fresh air (taken as 400 ppm) or in nitrogen (0 ppm), the pump running. **Settings > Connection > CO2 sensor zero** sends it. |
 | `HEAT 0`, `HEAT 1` | `A,HEAT,<n>` | Only for a flow sensor with a heater (`HEATER_PIN` set in `config.h`); the SFM3300 has none. |

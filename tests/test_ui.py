@@ -102,6 +102,47 @@ def test_co2_ramp_raises_etco2_high_and_acknowledge_silences(win):
     assert win.header.pill.text().startswith("SILENCED")
 
 
+def test_the_alarms_key_turns_the_alarms_off_after_asking_and_back_on(win, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    e = win.engine
+    e.update_settings(alarms=dataclasses.replace(e.settings.alarms, high_mm_hg=30, stop_mm_hg=None))
+    e.connect("simulator")
+    advance(win, 1)
+    key = win.monitor.k_audio
+    assert key.main.text() == "AUDIO ARMED"
+    asked: list[str] = []
+    answer = [QMessageBox.StandardButton.No]
+    monkeypatch.setattr(QMessageBox, "question", lambda parent, title, text: (asked.append(title), answer[0])[1])
+    key.click()  # asked, and the answer is no: the alarms stay on
+    assert asked == ["Turn the alarms off?"] and not e.alarms.is_disarmed()
+    answer[0] = QMessageBox.StandardButton.Yes
+    key.click()
+    win._tick()
+    assert e.alarms.is_disarmed()
+    assert win.header.pill.text() == "ALARMS OFF" and key.main.text() == "ALARMS OFF"
+    assert "ALARMS OFF" in win.strip.msg.text() and win.strip.action.text() == "TURN ALARMS ON"
+    # an alarm is still shown, steady (not flashing), and the window title does not flash
+    for _ in range(30):
+        advance(win, 1)
+        if e.alarms.is_active("co2High"):
+            break
+    for _ in range(4):
+        win._tick()
+        assert win.windowTitle().endswith("Monitor")
+    assert "EtCO2 HIGH" in win.strip.msg.text() and "alarms off" in win.strip.msg.text()
+    assert win.header.pill.text() == "ALARMS OFF"
+    # Settings > Alarms says so and turns them back on
+    win.open_settings("alarms")
+    win._tick()
+    page = win.settings_screen.pages["alarms"]
+    assert page.off.text() == "Turn alarms back on"
+    page.off.click()
+    win._tick()
+    assert not e.alarms.is_disarmed() and page.off.text() == "Turn alarms off…"
+    assert win.header.pill.text() == "ALARM"
+
+
 def test_light_and_dark_themes(win):
     from PySide6.QtWidgets import QApplication
 

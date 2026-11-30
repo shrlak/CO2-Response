@@ -324,7 +324,7 @@ Otherwise the keys only place markers labelled **Baseline**, **Rebreathing** and
 
 | Area | Shows |
 | --- | --- |
-| Header | Study code, connection and sample rate, dropped samples, recording timer, alarm status (`ARMED`, `ALARM`, `SILENCED 1:42`, `AUDIO OFF`), clock |
+| Header | Study code, connection and sample rate, dropped samples, recording timer, alarm status (`ARMED`, `ALARM`, `SILENCED 1:42`, `ALARMS OFF`, `AUDIO OFF`), clock |
 | Alarm strip | The most important alarm: red flashing = high priority, amber = medium (technical), blue = information. "+N more" lists the rest. |
 | CO2 row | Capnogram (yellow, with the warning limit dashed), **EtCO2** (large, with its limits beside it: warning / stop, and low), RR, FiCO2 |
 | Flow row | Flow-sensor waveform (cyan), live flow, peak inspiratory flow, and SpO2 with its low limit when an oximeter is connected |
@@ -339,6 +339,7 @@ A number shows `---` when its sensor has sent no valid data for 2 s.
 | --- | --- |
 | Mark an event (e.g. "CO2 step started") | Press **M** (or **Mark event**) and type a label |
 | Silence the alarm sound for 2 minutes | **Silence**, or **Acknowledge** on the alarm strip. The visual alarm stays on. |
+| Turn the alarms off completely (bench work only, never with a subject connected) | Press **Audio armed** and answer **Yes**. Nothing sounds, flashes or lights the board until you press **Alarms OFF** (or **TURN ALARMS ON** on the alarm strip). Alarms are still listed on the strip and in the recording. |
 | Clear an alarm that has resolved | **Clear** on the alarm strip |
 | Look closely at the waveforms | **Freeze**. Numbers and alarms keep running underneath. |
 | Change alarm limits | **Alarm limits** |
@@ -363,6 +364,7 @@ A number shows `---` when its sensor has sent no valid data for 2 s.
 | CALIBRATION | info | A channel was calibrated more than 24 h ago, or never | Calibrate it ([section 7](#7-calibrate)) |
 | SETTINGS NOT SAVED | info | The settings folder could not be written | Free disk space or fix the folder's permissions; changes are lost when the app closes |
 | Audible alarm NOT armed | info (blue) | No sound output was found | Plug in speakers or headphones, then press **Arm audio** |
+| ALARMS OFF | info (blue) | Someone turned the alarms off: nothing sounds or flashes, and the board stays quiet | Press **Alarms OFF** or **TURN ALARMS ON** before anyone is connected |
 
 Alarms **latch**: after the condition clears, the alarm stays as "resolved" until someone presses **Clear**, so a short event is never missed. Silencing the warning does not mute the stop alarm: a new high-priority alarm cancels the silence.
 

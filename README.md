@@ -129,6 +129,7 @@ The whole monitor is drawn in the terminal, so it works in the terminal panel of
 | `p`, `←` `→`, `Home`, `End` | Only while a recorded file is replayed: play/pause, 30 s back/on, the start, the whole recording. `+` / `-` change its speed (½× to 20×). A live or simulated test cannot be paused |
 | `f`, `a`, `h`, `q` | Freeze the waveforms, arm the alarm sound, switch the expected board, quit |
 | `u` | Update: look for a newer version and, if there is one, install it and restart the monitor (not during a recording) |
+| `d` | Turn the alarms off completely (press twice within 3 s), or back on (once) |
 
 `co2response-tui --situation test_normal --speed 10` starts a whole simulated test straight away, and `co2response-tui --port COM3` (or `/dev/ttyACM0`, `/dev/cu.usbmodem…`) connects to the Arduino.
 
@@ -547,6 +548,7 @@ Wiring, firmware upload and first checks are covered in detail, with a wiring di
     - watch the **Ventilatory response** tab for the slope, r and x-intercept. Click a point to take an erratic breath out of the fit.
     - press **Mark event** (or the `M` key) to timestamp anything else; markers appear on the trend and in the file. A marker you label **Rebreathing** yourself works like the key.
     - if an alarm sounds, **Silence** mutes it for 120 s; **Acknowledge** clears a resolved alarm
+    - to turn the alarms off completely (bench work with no one connected), press **Audio armed** and confirm; **Alarms OFF** turns them back on ([§5.9](#59-alarms-co2responsealarms))
 11. **Stop rec.** The session is listed in **Settings > Data & recordings**.
 12. **Review and export.** **Open** the session to see its summary (with the CO2 response), its response plot and zoomable charts. Click a breath on the response plot to take it out of the fit after the fact; the file remembers it. Then export:
     - the **CO2 response report** as a PDF: results, plots, and a table of every breath
@@ -566,7 +568,7 @@ If the USB cable comes out, the device-disconnected alarm sounds. Plugging the s
 - **Header:**
   - research-use tag, study code, data source and connection state
   - measured sample rate, dropped samples, recording status and the clock
-  - alarm-system status: `ARMED`, `ALARM`, `SILENCED 1:42`, `AUDIO OFF` or `DISARMED`
+  - alarm-system status: `ARMED`, `ALARM`, `SILENCED 1:42`, `ALARMS OFF` (turned off by the operator), `AUDIO OFF` or `DISARMED` (not connected)
 - **Alarm strip:** a fixed-height strip under the header, so an alarm never moves the waveforms. Colours:
   - red, flashing: high priority
   - amber: medium (technical)
@@ -595,7 +597,7 @@ If the USB cable comes out, the device-disconnected alarm sounds. Plugging the s
   - the caption shows the slope (L/min per mmHg), r, the x-intercept ("x-int", the EtCO2 where the line reaches MV = 0), n, the baseline means, and how many breaths are outside the fit or excluded
 
   Without a marker, every breath is fitted.
-- **Soft keys:** Silence (120 s), Arm audio, Mark event (`M`), Record, Freeze, Alarm limits, Simulation ([the simulation panel](#simulation-panel)), Settings.
+- **Soft keys:** Silence (120 s), Arm audio (once armed, **Audio armed**: press it to turn the alarms off; then **Alarms OFF**: press it to turn them back on), Mark event (`M`), Record, Freeze, Alarm limits, Simulation ([the simulation panel](#simulation-panel)), Settings.
 - **Settings** has these tabs: Connection, Calibration, Alarms, Display & units, Data & recordings, Diagnostics. Alarms keep running while you are in Settings.
 
 ---
@@ -835,6 +837,7 @@ The automatic stop is a backstop, not a replacement for watching the subject: it
 | Dropped samples above 0.1 % | advisory |
 | Corrupt lines in the last minute | advisory |
 | Audible alarm not armed | advisory |
+| Alarms turned off by the operator | advisory |
 | Volume mismatch: expired volume more than 20 % from inspired over 5 breaths (a leak, or a drifted pneumotach zero) | advisory |
 | Calibration older than 24 h, or never done, on a real device | advisory |
 | Settings or calibration could not be saved | advisory |
@@ -843,10 +846,11 @@ The automatic stop is a backstop, not a replacement for watching the subject: it
 
 - High and medium alarms **latch**: when the condition clears, they stay on screen marked resolved until acknowledged.
 - **Silence** mutes the sound for up to 120 s, then re-arms by itself. A new high-priority alarm cancels a silence, so silencing the warning never mutes the stop alarm.
+- **Alarms off** turns the alarms off completely, for bench work with no one connected: the **Audio armed** key, **Turn alarms off…** in Settings > Alarms, or `d` twice in the terminal monitor, each after a question. Nothing sounds, the alarm strip, numbers and window title stop flashing, and the board's alarm LED and buzzer stay off (`ALARM 0`), with no time limit: a new alarm, even the stop alarm, does not turn them back on. Only the operator does (**Alarms OFF**, **TURN ALARMS ON** on the alarm strip, Settings > Alarms, or `d`). Meanwhile alarms are still checked, shown on the strip and written to the recording, the header reads `ALARMS OFF`, and the valve still goes back to room air by itself if the app switches it. The setting is not saved: the app always starts with the alarms on. The board's own buzzer for a stopped app is not affected.
 - The tones follow the IEC 60601-1-8 pattern: high is 10 pulses, medium is 3 pulses. The warning and the stop alarm therefore sound different.
 - With firmware 1.1 or later and a buzzer on the board, the Arduino itself sounds if the app's heartbeat stops ([§5.3](#53-firmware-firmwareco2response)).
 - On the desktop, the app keeps the computer from sleeping while a device is connected. In the browser it holds a screen wake lock.
-- Every alarm start, acknowledge, silence and resolve is written to the recording.
+- Every alarm start, acknowledge, silence and resolve, and every time the alarms are turned off or back on, is written to the recording.
 
 ### 5.10 Recording, review, export and analysis
 

@@ -79,7 +79,9 @@ def toggle_fullscreen() -> None:
 def header_html(s: Snapshot) -> str:
     connected = s.status == "connected"
     any_active = any(a.state == "active" and a.priority != "advisory" for a in s.alarms)
-    if s.silence_ms > 0:
+    if s.alarms_off:
+        pill = ("alarms-off", "ALARMS OFF")
+    elif s.silence_ms > 0:
         pill = ("silenced", f"SILENCED {mss(s.silence_ms)}")
     elif any_active:
         pill = ("alarm", "ALARM")
@@ -129,16 +131,21 @@ def alarm_slot_html(s: Snapshot, open_list: bool) -> str:
     if top.state == "resolved":
         cls = f"resolved r-{top.priority}"
     else:
-        flash = "flash" if top.priority == "high" and not top.acknowledged else "flash-slow" if top.priority == "medium" and not top.acknowledged else ""
+        steady = top.acknowledged or s.alarms_off  # turned off: shown, but not flashing
+        flash = "flash" if top.priority == "high" and not steady else "flash-slow" if top.priority == "medium" and not steady else ""
         cls = f"{top.priority} {flash}"
     msg = esc(describe(top))
     if top.state == "active" and top.priority != "advisory":
         msg += f'<span class="since"> · since {hms(top.since)}</span>'
-    if s.silence_ms > 0 and top.priority != "advisory":
+    if s.alarms_off and top.priority != "advisory":
+        msg += '<span class="since"> · alarms off</span>'
+    elif s.silence_ms > 0 and top.priority != "advisory":
         msg += f'<span class="since"> · audio silenced {mss(s.silence_ms)}</span>'
     more = btn(f"+{len(lst) - 1} more", "alarm-more", "more") if len(lst) > 1 else ""
     if top.id == "audioOff":
         action = btn("ARM AUDIO", "arm-audio", "slot-btn")
+    elif top.id == "alarmsOff":
+        action = btn("TURN ALARMS ON", "arm-alarms", "slot-btn")
     elif top.priority != "advisory":
         action = btn("CLEAR" if top.state == "resolved" else "ACKNOWLEDGE", "ack", "slot-btn", arg=top.id)
     else:
@@ -368,13 +375,13 @@ class MonitorView:
                 big=True,
                 stale=sc["co2"],
                 alarm=("high" if co2_alarm.priority == "high" else "medium") if co2_alarm else None,
-                flash=bool(co2_alarm and not co2_alarm.acknowledged),
+                flash=bool(co2_alarm and not co2_alarm.acknowledged and not s.alarms_off),
                 limits=(lim(st.alarms.high_mm_hg) + (f" / {lim(st.alarms.stop_mm_hg)}" if st.alarms.stop_mm_hg is not None else ""), lim(st.alarms.low_mm_hg)),
                 qualifier=("no CO2 signal" if sc["co2"] else f"last breath left out ({n.rejected.split(':')[0]})" if n.rejected else f"median 3 br: {fmt(disp(n.etco2_median), digits)}")
                 + (f" · Capnostream {fmt(disp(s.capno['etco2']), digits)}" if s.capno and "etco2" in s.capno else ""),
                 raw=raw("co2"),
             ),
-            "rr": tile_html("rr", "RR", "/min", fmt(n.rr, 1), alarm="high" if apnea else None, flash=bool(apnea and not apnea.acknowledged), qualifier="no breath detected" if n.rr != n.rr and s.status == "connected" else ""),
+            "rr": tile_html("rr", "RR", "/min", fmt(n.rr, 1), alarm="high" if apnea else None, flash=bool(apnea and not apnea.acknowledged and not s.alarms_off), qualifier="no breath detected" if n.rr != n.rr and s.status == "connected" else ""),
             "flow": tile_html("flow", "Flow", "L/min", sv(sc["flow"], n.flow), stale=sc["flow"], raw=raw("flow")),
             "vt": tile_html(
                 "vt", "VT", "mL", sv(sc["pneumo"], n.vt), stale=sc["pneumo"], raw=raw("pneumo"),
@@ -389,7 +396,7 @@ class MonitorView:
         tiles["spo2"] = (
             tile_html(
                 "spo2", "SpO2", "%", "---" if no_sat else fmt(n.spo2), stale=no_sat, alarm="high" if low_sat else None,
-                flash=bool(low_sat and not low_sat.acknowledged), limits=("", fmt(o.low_pct) if o.low_pct > 0 else "off"),
+                flash=bool(low_sat and not low_sat.acknowledged and not s.alarms_off), limits=("", fmt(o.low_pct) if o.low_pct > 0 else "off"),
                 qualifier="no reading" if no_sat and s.status == "connected" else "",
             )
             if o.enabled
@@ -454,7 +461,13 @@ class MonitorView:
             )
         html = (
             key("Cancel silence" if silenced else "Silence", f"{mss(s.silence_ms)} left" if silenced else f"{a.silence_sec:g} s", "silence", "active" if silenced else "")
-            + key("Audio armed" if s.audio_armed else "Arm audio", "tones will sound" if s.audio_armed else "click once per session", "arm-audio", "armed" if s.audio_armed else "need")
+            + (
+                key("Alarms OFF", "click to turn them on", "arm-alarms", "off")
+                if s.alarms_off
+                else key("Audio armed", "tones will sound · click for off", "alarms-off", "armed")
+                if s.audio_armed
+                else key("Arm audio", "click once per session", "arm-audio", "need")
+            )
             + f'<div style="position:relative;display:grid">{key("Mark event", "hotkey M", "mark")}{mark}</div>'
             + key("■ Stop rec" if s.recording.active else "● Record", "saves one CSV on stop" if s.recording.active else "one CSV per session", "record", "rec-on" if s.recording.active else "")
             + key("Unfreeze" if s.frozen else "Freeze", "waveforms only", "freeze", "active" if s.frozen else "")
@@ -609,7 +622,9 @@ def install_monitor_actions(app: "WebApp") -> None:
         app.refresh()
 
     def test_alarm(_el):
-        if not e.audio.armed:
+        if e.alarms.is_disarmed():
+            toast("The alarms are off: turn them back on to hear the test tones.")
+        elif not e.audio.armed:
             toast("Arm audio first to hear the test tones.")
         e.test_alarm()
         app.refresh()

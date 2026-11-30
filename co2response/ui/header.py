@@ -84,7 +84,9 @@ class Header(QFrame):
         p = theme.current
         connected = s.status == "connected"
         any_active = any(a.state == "active" and a.priority != "advisory" for a in s.alarms)
-        if s.silence_ms > 0:
+        if s.alarms_off:
+            pill = ("alarms-off", "ALARMS OFF")
+        elif s.silence_ms > 0:
             pill = ("silenced", f"SILENCED {mss(s.silence_ms)}")
         elif any_active:
             pill = ("alarm", "ALARM")
@@ -103,6 +105,7 @@ class Header(QFrame):
             self.rec.setStyleSheet(f"font-weight:600; color:{p.alarm_high if s.recording.active else p.muted};")
             fg, bg, border = {
                 "alarm": (p.on_alarm, p.alarm_high, p.alarm_high),
+                "alarms-off": (p.alarm_high, "transparent", p.alarm_high),
                 "silenced": (p.alarm_med, "transparent", p.alarm_med),
                 "audio-off": (p.advisory, "transparent", p.advisory),
                 "armed": (p.ok, "transparent", p.ok),
@@ -152,6 +155,7 @@ class AlarmStrip(QFrame):
 
     acknowledge = Signal(str)
     arm_audio = Signal()
+    arm_alarms = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -188,7 +192,13 @@ class AlarmStrip(QFrame):
             kind = f"resolved-{top.priority}"
         else:
             kind = top.priority
-        flash = top is not None and top.state == "active" and not top.acknowledged and ((top.priority == "high" and blink_fast) or (top.priority == "medium" and blink_slow))
+        flash = (
+            top is not None
+            and not s.alarms_off  # turned off: the alarm is shown, but does not flash
+            and top.state == "active"
+            and not top.acknowledged
+            and ((top.priority == "high" and blink_fast) or (top.priority == "medium" and blink_slow))
+        )
         key = (p.name, kind, flash)
         if key != self._style_key:
             self._style_key = key
@@ -227,13 +237,18 @@ class AlarmStrip(QFrame):
         text = describe(top)
         if top.state == "active" and top.priority != "advisory":
             text += f"<span style='font-weight:500'> · since {hms(top.since)}</span>"
-        if s.silence_ms > 0 and top.priority != "advisory":
+        if s.alarms_off and top.priority != "advisory":
+            text += "<span style='font-weight:500'> · alarms off</span>"
+        elif s.silence_ms > 0 and top.priority != "advisory":
             text += f"<span style='font-weight:500'> · audio silenced {mss(s.silence_ms)}</span>"
         self.msg.setText(text)
         self.more.setVisible(len(s.alarms) > 1)
         self.more.setText(f"+{len(s.alarms) - 1} more")
         if top.id == "audioOff":
             self.action.setText("ARM AUDIO")
+            self.action.show()
+        elif top.id == "alarmsOff":
+            self.action.setText("TURN ALARMS ON")
             self.action.show()
         elif top.priority != "advisory":
             self.action.setText("CLEAR" if top.state == "resolved" else "ACKNOWLEDGE")
@@ -247,6 +262,8 @@ class AlarmStrip(QFrame):
             return
         if top.id == "audioOff":
             self.arm_audio.emit()
+        elif top.id == "alarmsOff":
+            self.arm_alarms.emit()
         else:
             self.acknowledge.emit(top.id)
 

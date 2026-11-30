@@ -1,20 +1,30 @@
 """Alarm limits, delays and audio; used in the monitor's drawer and in Settings > Alarms.
 
 The rows come from ``co2response.forms.ALARM_FIELDS`` (shared with the browser page);
-only the volume slider is built here."""
+only the volume slider and the question before turning the alarms off are built here."""
 
 from __future__ import annotations
 
 import dataclasses
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QSlider, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QSlider, QWidget
 
-from ..engine.monitor import MonitorEngine
+from ..engine.monitor import ALARMS_OFF_QUESTION, MonitorEngine
 from ..forms import ALARM_FIELDS
 from ..settings import AlarmSettings
 from .spec_form import SpecForm
 from .widgets import label
+
+
+def confirm_alarms_off(parent: QWidget, engine: MonitorEngine) -> bool:
+    """Ask, then turn the alarms off. Returns True if they were turned off."""
+    title, text = ALARMS_OFF_QUESTION
+    ans = QMessageBox.question(parent, title, text)
+    if ans != QMessageBox.StandardButton.Yes:
+        return False
+    engine.disarm_alarms()
+    return True
 
 
 class AlarmForm(SpecForm):
