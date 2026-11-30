@@ -115,9 +115,9 @@ uses the same lines, checksums, sequence numbers, heartbeat and commands, with t
   sent as `9999`. The app shows `---` and raises "… NOT ANSWERING". The firmware restarts the flow
   sensor once a second until it answers, and sends `E,FLOW_NOT_FOUND` at boot if it is missing. While
   the CO2 sensor is not answering, the firmware sends it its set-up commands again every 2 s
-  (`CO2_REINIT_MS`): the wall adapter that powers it is plugged in after the USB cable, so at the
-  board's start it often misses them, and a dip in its supply can restart it. The first resend after
-  a sensor that had been answering goes silent is reported once as `E,CO2_RESTART`.
+  (`CO2_REINIT_MS`), so a sensor that missed them while starting up, or was unplugged or restarted,
+  is set up again by itself. The first resend after a sensor that had been answering goes silent is
+  reported once as `E,CO2_RESTART`.
 - **A data line never waits for the computer.** If the USB buffer has no room for it (the app has
   stopped reading), the line is skipped and its `seq` still counted, so the loop, the alarm outputs
   and the host watchdog keep running.

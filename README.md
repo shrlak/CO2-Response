@@ -231,14 +231,14 @@ Press **Simulation** (the soft key next to Settings) to open the simulation pane
 | Part | Notes |
 | --- | --- |
 | Arduino Uno R4 Minima (ABX00080) | USB-C to the computer, through the USB isolator |
-| Adafruit 2107 USB isolator (ADuM4160 + ADuM5000) | Between the laptop and the Uno (Micro-B to the laptop, USB-A socket to the Uno); low or full speed (the Uno R4 is full speed); its isolated 5 V (100 mA) powers the Uno only |
+| Adafruit 2107 USB isolator (ADuM4160 + ADuM5000) | Between the laptop and the Uno (Micro-B to the laptop, USB-A socket to the Uno); low or full speed (the Uno R4 is full speed); its isolated 5 V (100 mA) powers the Uno, the level shifter and the SprintIR-R, never the pump |
 | Sensirion SFM3300-250-D flow sensor | Clipped into Sensirion's evaluation cable (SEK-SFM3xxx-AW/D Gen. 2), which plugs straight into the laptop (C3); the app reads it and puts its flow into the Arduino's lines. ±250 L/min |
-| GSS SprintIR-R-20 CO2 sensor (CO2meter) | UART 38,400 baud on D0/D1 through the BSS138 level shifter (pins 1 Rx_In, 2 Tx_Out, 3 GND, 4 VDD), 0–20 % CO2, 50 readings a second; powered from 5V_EXT |
+| GSS SprintIR-R-20 CO2 sensor (CO2meter) | UART 38,400 baud on D0/D1 through the BSS138 level shifter (pins 1 Rx_In, 2 Tx_Out, 3 GND, 4 VDD), 0–20 % CO2, 50 readings a second; powered from the Uno's 5V |
 | Adafruit 757 BSS138 4-channel level shifter | 5 V ↔ 3.3 V for the SprintIR-R's UART |
 | ZR370-02PM 4.5 V air pump (Adafruit 4699) + IRLZ44N (×3, Q1 used) | The CO2 sample pump on D10 (PWM duty 140/255 to start, aim for 0.15–0.25 L/min); a flyback diode across it |
 | 0.2 µm PTFE syringe filters (13 mm), P-859 luer-to-barb adapter, silicone tubing | The sample line: port → filter → adapter → SprintIR-R → pump → back to the bag side |
 | Magnetic contact switch (Adafruit 375) on the valve handle (D3) | The board reports the valve position; the board's own LED (D13) shows the alarms |
-| 5 V / 2 A wall adapter (SparkFun TOL-15312) + 2.1 mm barrel jack (Adafruit 373) | The 5V_EXT rail: the pump and the SprintIR-R. Never to the Uno's 5V or VIN |
+| 5 V / 2 A wall adapter (SparkFun TOL-15312) + 2.1 mm barrel jack (Adafruit 373) | The 5V_EXT rail: the pump only. Never to the Uno's 5V or VIN |
 | ½" Sch 40 PVC pipe, ¾×½" reducer bushing, ¾" S×FPT adapters, PTFE tape | The breathing circuit from the flow sensor to the valve |
 | 3-way valve (¾" PVC) + reducer bushings, luer-to-barb adapters, 3-way luer stopcocks | The valve switches between the bag and room air; a luer adapter is the sample port; the stopcock switches the sample line to room air for zeroing |
 | Mouthpiece, rebreathing bag | From the mentors |
@@ -270,13 +270,13 @@ Firmware: `firmware/CO2ResponseR4/` (Arduino IDE, board "Arduino UNO R4 Minima",
 | Part (purchase list) | Its job | What it connects to |
 | --- | --- | --- |
 | Arduino UNO R4 Minima (ABX00080) | Reads the CO2 sensor, drives the pump, watches the valve switch, sends 100 lines a second to the laptop, lights its LED for alarms | USB-C to the isolator (C2); headers to the breadboard and sensors (W1–W20) |
-| Adafruit 2107 USB isolator (ADuM4160 + ADuM5000) | Keeps the laptop and mains electrically apart from everything on the subject's side | Laptop → its Micro-B (C1); its USB-A socket → the Uno (C2). Its isolated 5 V supply gives up to **100 mA**: the Uno and the SFM3300 only |
+| Adafruit 2107 USB isolator (ADuM4160 + ADuM5000) | Keeps the laptop and mains electrically apart from everything on the subject's side | Laptop → its Micro-B (C1); its USB-A socket → the Uno (C2). Its isolated 5 V supply gives up to **100 mA**: the Uno, the level shifter and the SprintIR-R (about 80 mA at most); never the pump |
 | Sensirion SFM3300-250-D | Flow, ±250 L/min, a new value every 0.5 ms; breaths, VT, MV and RR all come from it | Clipped into Sensirion's evaluation cable, USB to the laptop (C3); no wires to the Arduino |
-| GSS SprintIR-R-20 (from CO2meter) | CO2, 0–20 %, 50 readings a second, sidestream (the sample line runs through its flow adaptor) | UART through the level shifter (W6–W10), VDD from the +5V_EXT rail (W11) |
+| GSS SprintIR-R-20 (from CO2meter) | CO2, 0–20 %, 50 readings a second, sidestream (the sample line runs through its flow adaptor) | UART through the level shifter (W6–W10), VDD from the +5V rail, the Uno's 5V (W11) |
 | Adafruit 757 BSS138 level shifter (4 channels) | Converts between the Uno's 5 V and the SprintIR-R's 3 V signals, both ways | HV side to the Uno (W4–W7), LV side to the SprintIR-R (W8–W10) and to 3V3 (W3); channels 3 and 4 spare |
 | ZR370-02PM pump (Adafruit 4699) | Pulls about 0.2 L/min of breath through the filter and the CO2 sensor | + to the +5V_EXT rail (W15), − to Q1's drain (W14) |
 | IRLZ44N MOSFET ×3 | Q1 switches the pump from D10 (PWM). Q2 and Q3 are spare | Q1: gate from D10 through R1 (W12), source to GND (W13), drain to the pump (W14) |
-| 5 V / 2 A wall adapter (SparkFun TOL-15312) + 2.1 mm barrel jack (Adafruit 373) | The **+5V_EXT** supply: the pump (about 0.5 A) and the SprintIR-R | P1 into the jack; jack end pin → +5V_EXT rail (W18), middle pin → GND rail (W19) |
+| 5 V / 2 A wall adapter (SparkFun TOL-15312) + 2.1 mm barrel jack (Adafruit 373) | The **+5V_EXT** supply: the pump only (about 0.5 A) | P1 into the jack; jack end pin → +5V_EXT rail (W18), middle pin → GND rail (W19) |
 | Magnetic contact switch (Adafruit 375) | Tells the app where the valve handle is: at the bag the rebreathing phase starts, back at room air the test ends | One lead to D3 (W16), the other to GND (W17); the magnet on the valve handle |
 | 3-way luer stopcock | Switches the sample line between the breath and room air (or calibration gas) | T1, right at the sample port |
 | 0.2 µm PTFE syringe filters, 13 mm (ChromTech F13-PT020, pack of 100) | Keep moisture and droplets out of the CO2 sensor | T2, on the stopcock's outlet; change it when it gets wet |
@@ -321,12 +321,12 @@ Purchased but not in the wiring: the ABS project enclosure (houses the Arduino a
 | --- | --- | --- |
 | SprintIR-R (GSS datasheet rev 4.12) | Pins: **1 Rx_In, 2 Tx_Out, 3 GND, 4 VDD**. UART **38,400 baud**, 8 data bits, no parity, 1 stop bit. 50 readings a second. VDD 3.25–5.5 V, about 21 mA (peak 35–40 mA). Inputs: high ≥ 1.8 V, **5 V absolute maximum**. Output high 2.6–3.0 V. Tested at 0.2 L/min sample flow | `CO2_BAUD 38400`; the level shifter is needed both ways (5 V would sit at its limit, and 3 V is too low for the 5 V Uno to read reliably) |
 | SFM3300-D (Sensirion datasheet v1.4) | I2C address **0x40 (64)**, up to 400 kHz. Supply 5 V ± 5 %, under 50 mW. I2C high ≥ 2.5 V, low ≤ 1.1 V, so 5 V signals are fine. Flow = (raw − **32768**) / **120** slm. Positive flow runs from the **22 mm female** end to the **22 mm male** end. Ports: one end 22 mm male outside / 15 mm female inside, the other 22 mm female socket / 15 mm male. Optional heater 51 Ω, 0.5 W max. Start-up 100 ms after power | Read through the evaluation cable, which applies the offset and scale itself; mount the male end towards the subject so inspiration reads positive |
-| Arduino UNO R4 Minima (Arduino docs and pinout) | USB-C. **5 V-only** board. VIN takes 6–24 V. **8 mA per pin**, 60 mA for all pins together | Nothing drawing more than 8 mA hangs on a pin: the pump goes through Q1 |
+| Arduino UNO R4 Minima (Arduino docs, pinout and user manual ABX00080) | USB-C. **5 V-only** board. VIN takes 6–24 V. **8 mA per pin**, 60 mA for all pins together. From USB its 5V pin gets about 4.7 V (after a Schottky diode); the board draws about 33 mA | Nothing drawing more than 8 mA hangs on a pin: the pump goes through Q1. The Uno and the SprintIR-R together fit in the isolator's 100 mA |
 | ZR370-02PM pump (Adafruit 4699 and its spec sheet) | Rated 4.5 V, works 4.0–5.0 V, about 0.5 A. **Side port = inlet** (2 mm ID, 4.3 mm OD), **end port = outlet** (1 mm ID, 4.3 mm OD). Reversing the wires does not reverse the air. Not rated for continuous use; about 50 % duty cycle recommended | The sample line goes onto the side port; give the pump rest between tests |
 | Magnetic contact switch (Adafruit 375) | Normally open reed switch, two wires; closes when the magnet is within about 13 mm (15 mm max); 100 mA, 200 V DC max | Either wire to D3 |
 | 2.1 mm barrel jack (Adafruit 373, CUI PJ-102AH) | Three pins: the pin at the **end** is **positive**, the **middle** pin is **negative**, the **side** pin is a switch (leave it unconnected) | W18, W19 |
 | 5 V 2 A wall adapter (SparkFun TOL-15312) | 5.5 × 2.1 mm plug, centre positive | P1 |
-| USB isolator (Adafruit 2107) | Isolated 5 V supply of up to 100 mA; works with low-speed and full-speed USB devices; a Micro USB and a USB-A connector | Keep the pump and the SprintIR-R off its supply |
+| USB isolator (Adafruit 2107) | Isolated 5 V supply of up to 100 mA; works with low-speed and full-speed USB devices; a Micro USB and a USB-A connector | Keep the pump off its supply. The Uno, the shifter and the SprintIR-R fit (about 80 mA at most) |
 | Silicone tubing (Adafruit 4661) | 3 mm ID, 5 mm OD; fits ports up to about 4 mm OD | It stretches over the pump's 4.3 mm ports |
 
 #### Cables and plugs: from the laptop to the Arduino, and power
@@ -351,8 +351,8 @@ The Arduino is powered only through C2 (the isolator's 5 V). Nothing goes into i
 
 | Rail | Fed by | Feeds | Current |
 | --- | --- | --- | --- |
-| **+5V** (red) | Arduino 5V pin (W1): the isolator's 5 V | shifter HV (W4) | a few mA; the Uno itself takes most of the isolator's 100 mA |
-| **+5V_EXT** (orange) | Barrel jack end pin (W18) | SprintIR-R VDD (W11), pump + (W15) | pump about 0.5 A, SprintIR-R about 21 mA (40 mA peak): well inside 2 A |
+| **+5V** (red) | Arduino 5V pin (W1): the isolator's 5 V | shifter HV (W4), SprintIR-R VDD (W11) | the Uno about 33 mA, the SprintIR-R about 21 mA (40 mA peak), the shifter a few mA: about 80 mA at most, inside the isolator's 100 mA |
+| **+5V_EXT** (orange) | Barrel jack end pin (W18) | pump + (W15) | pump about 0.5 A: well inside 2 A |
 | **GND** (black) | Arduino GND (W2) and the barrel jack's middle pin (W19) | Every ground | |
 
 **Never join +5V and +5V_EXT.** The breadboard's two GND rails are joined by W20. The adapter's ground joined to the Arduino's ground is expected: the adapter's output is isolated from mains, and the laptop stays isolated by the USB isolator.
@@ -373,7 +373,7 @@ Arduino headers and breadboard holes are both sockets, so use **male-to-male** j
 | W8 | Shifter **A1** | SprintIR-R pin **1 Rx_In** | green | TX goes to Rx_In |
 | W9 | Shifter **A2** | SprintIR-R pin **2 Tx_Out** | cyan | Tx_Out comes back to RX |
 | W10 | Shifter **GND** (LV side) | SprintIR-R pin **3 GND** | black | |
-| W11 | +5V_EXT rail | SprintIR-R pin **4 VDD** | orange | 3.25–5.5 V |
+| W11 | +5V rail | SprintIR-R pin **4 VDD** | red | 3.25–5.5 V. From the Uno's 5V, so the sensor is powered whenever the board is |
 | W12 | Arduino **D10** | R1 **220 Ω** → Q1 **gate** | pink | R2 **100 kΩ** from the gate to the GND rail keeps the pump off while the Arduino starts |
 | W13 | Q1 **source** | GND rail | black | |
 | W14 | Q1 **drain** (middle leg or the metal tab) | Pump **−** contact | brown | |
@@ -467,7 +467,7 @@ Commands the app (or **Settings > Connection**) can send: `INFO`, `START`, `STOP
 | --- | --- |
 | No serial port appears | A charge-only cable (C1 or C2); C1 and C2 swapped on the isolator; try another USB port |
 | "FLOW SENSOR NOT ANSWERING" | The flow cable is off or on the wrong port (Settings > Connection > Flow sensor cable), unplugged, or the sensor is not clipped in fully; check it with `co2response --flow-cable PORT` |
-| "CO2 SENSOR NOT ANSWERING" | W8/W9 swapped; shifter HV and LV swapped; no +5V_EXT (P1 not plugged in); `CO2_BAUD` not 38400 |
+| "CO2 SENSOR NOT ANSWERING" | W8/W9 swapped; shifter HV and LV swapped; a wire in the row of the wrong shifter pin (the Adafruit 757's pins run A1, A2, LV, GND, A3, A4 and B1, B2, HV, GND, B3, B4: check the names printed on your board); W11 not on the +5V rail; `CO2_BAUD` not 38400 |
 | Flow reads negative when breathing in | The SFM3300 is mounted backwards: turn it round, or set **Flow direction** to **Reversed** (Settings > Connection > Flow sensor cable) |
 | Inspired and expired volumes differ, flow not 0 at rest | The pump's draw: zero the flow with the mouthpiece capped and the pump on (step 7) |
 | CO2 rises late against the flow | The sample line's delay: shorten T4, then set the CO2 delay (step 10) |

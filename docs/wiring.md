@@ -27,10 +27,10 @@ The rails are named by the side they sit on: the **a side** (next to column a) o
 
 | Rail | Supply | Fed by | Feeds |
 | --- | --- | --- | --- |
-| **+** rail, a side (red line) | **+5V_EXT** (orange wires) | W18 from J1's end pin | W11 SprintIR-R VDD, W15 pump + |
+| **+** rail, a side (red line) | **+5V_EXT** (orange wires) | W18 from J1's end pin | W15 pump + |
 | **−** rail, a side (blue line) | **GND** (black wires) | W19 from J1's middle pin | joined to the j-side − rail by W20 |
 | **−** rail, j side (blue line) | **GND** (black wires) | W2 from the Arduino's GND | W5 shifter, W13 Q1 source, R2, W17 reed switch |
-| **+** rail, j side (red line) | **+5V** (red wires) | W1 from the Arduino's 5V | W4 shifter HV |
+| **+** rail, j side (red line) | **+5V** (red wires) | W1 from the Arduino's 5V | W4 shifter HV, W11 SprintIR-R VDD |
 
 The two + rails carry different supplies: **never join them**. In the drawing every wire has its own colour, and its number sits on the hole at each end, so each one can be followed from end to end; the last column below is the jumper colour to use. Any hole of a rail will do; "by row 4" below is only where the drawing puts the wire end.
 
@@ -55,7 +55,7 @@ The two + rails carry different supplies: **never join them**. In the drawing ev
 | W8 | a23 (shifter A1) | SprintIR-R pin 1 Rx_In | green |
 | W9 | a24 (shifter A2) | SprintIR-R pin 2 Tx_Out | cyan |
 | W10 | a26 (shifter GND, 3 V side) | SprintIR-R pin 3 GND | black |
-| W11 | + rail, a side (by row 28) | SprintIR-R pin 4 VDD | orange |
+| W11 | + rail, j side (by row 29) | SprintIR-R pin 4 VDD | red |
 | W12 | Arduino D10 | j3 (R1, then Q1's gate) | pink |
 | W13 | j9 (Q1 source) | − rail, j side (by row 10) | black |
 | W14 | Pump − contact | g8 (Q1 drain) | brown |
@@ -93,7 +93,7 @@ Adafruit's page lists a Micro USB and a USB-A connector on the isolator without 
 | W8 | Shifter **A1** | SprintIR-R pin **1 Rx_In** | green | |
 | W9 | Shifter **A2** | SprintIR-R pin **2 Tx_Out** | cyan | |
 | W10 | Shifter **GND** (LV side) | SprintIR-R pin **3 GND** | black | |
-| W11 | +5V_EXT rail | SprintIR-R pin **4 VDD** | orange | 3.25-5.5 V, about 21 mA |
+| W11 | +5V rail | SprintIR-R pin **4 VDD** | red | 3.25-5.5 V, about 21 mA (40 mA peak). From the Uno's 5V, so the sensor is powered whenever the board is |
 | W12 | Arduino **D10** | R1 220 Ω → Q1 **gate** | pink | R2 100 kΩ from the gate to the GND rail |
 | W13 | Q1 **source** | GND rail | black | IRLZ44N, front view legs down: G, D, S |
 | W14 | Q1 **drain** (tab or middle leg) | Pump **−** contact | brown | D1 1N5819 across the pump, band to + |
@@ -122,13 +122,13 @@ The Uno R4 Minima allows at most 8 mA per pin, which every signal here stays und
 | Part (purchase list) | Job | Connected to |
 | --- | --- | --- |
 | Arduino UNO R4 Minima (ABX00080) | Reads both sensors, drives the pump, streams 100 lines/s to the laptop | USB-C to the isolator's device side |
-| Adafruit 2107 USB isolator (ADuM4160 + ADuM5000) | Keeps the laptop and mains away from anything on the subject | Laptop USB → isolator Micro-B (cable C1); isolator USB-A socket → Uno USB-C (cable C2). It works with full-speed USB devices like the Uno R4. Its isolated supply gives up to 100 mA: enough for the Uno, **not** for the pump |
+| Adafruit 2107 USB isolator (ADuM4160 + ADuM5000) | Keeps the laptop and mains away from anything on the subject | Laptop USB → isolator Micro-B (cable C1); isolator USB-A socket → Uno USB-C (cable C2). It works with full-speed USB devices like the Uno R4. Its isolated supply gives up to 100 mA: enough for the Uno (about 33 mA), the level shifter and the SprintIR-R (about 21 mA, 40 mA peak), **not** for the pump |
 | Sensirion SFM3300-250-D | Flow, ±250 L/min, every 0.5 ms; breaths, VT and MV come from it | Clipped into Sensirion's evaluation cable, USB straight to the laptop (C3); the app reads it ([below](#the-flow-sensor-cable)) |
-| GSS SprintIR-R-20 (CO2meter) | CO2, 0-20 %, 50 readings a second, sidestream | UART at 38,400 baud on D0/D1 through the BSS138 shifter (its inputs are rated to 5 V absolute maximum and its output high is only 2.6-3.0 V, so the shifter works both ways); pins 1 Rx_In, 2 Tx_Out, 3 GND, 4 VDD; VDD from 5V_EXT (3.25-5.5 V, about 21 mA) |
+| GSS SprintIR-R-20 (CO2meter) | CO2, 0-20 %, 50 readings a second, sidestream | UART at 38,400 baud on D0/D1 through the BSS138 shifter (its inputs are rated to 5 V absolute maximum and its output high is only 2.6-3.0 V, so the shifter works both ways); pins 1 Rx_In, 2 Tx_Out, 3 GND, 4 VDD; VDD from the Uno's 5V (3.25-5.5 V, about 21 mA) |
 | Adafruit 757 BSS138 4-channel level shifter | 5 V ↔ 3.3 V for the SprintIR-R's UART | HV = Uno 5V, LV = Uno 3V3, B1/B2 on the Uno side, A1/A2 on the SprintIR side; channels 3-4 spare |
 | ZR370-02PM air pump (Adafruit 4699) | Pulls the CO2 sample through the filter and the SprintIR-R | + to 5V_EXT, − to Q1's drain |
 | IRLZ44N MOSFET ×3 | Q1 switches the pump from D10 (PWM). Q2, Q3 spare | Gate via 220 Ω from D10, 100 kΩ gate to GND, source to GND |
-| 5 V / 2 A wall adapter (SparkFun TOL-15312) + 2.1 mm barrel jack (Adafruit 373) | The **5V_EXT** rail: the pump and the SprintIR-R | + = 5V_EXT, − = common GND. **Never** to the Uno's 5V or VIN pin (VIN needs 6-24 V, and 5V would push power back into the isolator) |
+| 5 V / 2 A wall adapter (SparkFun TOL-15312) + 2.1 mm barrel jack (Adafruit 373) | The **5V_EXT** rail: the pump only | + = 5V_EXT, − = common GND. **Never** to the Uno's 5V or VIN pin (VIN needs 6-24 V, and 5V would push power back into the isolator) |
 | Magnetic contact switch (Adafruit 375) | Tells the app where the valve handle is: at the bag the rebreathing phase starts, back at room air the test ends | D3 and GND; the magnet on the valve handle |
 | Silicone tubing (Adafruit 4661) | The sample line | Filter → adapter → SprintIR-R → pump |
 | PTFE syringe filter 0.2 µm, 13 mm (ChromTech F13-PT020) | Keeps breath moisture and droplets out of the CO2 sensor | Its male luer into the sample line, as close to the sample port as practical; change it when wet |
@@ -170,7 +170,7 @@ Purchased but not in the wiring: the ABS project enclosure (houses the Arduino a
 
 | Uno R4 pin | Goes to | Notes |
 | --- | --- | --- |
-| 5V | Level shifter HV | Isolated USB power: keep this rail to the Uno and the shifter |
+| 5V | Level shifter HV, SprintIR-R VDD | Isolated USB power: the Uno, the shifter and the CO2 sensor; never the pump |
 | 3V3 | Level shifter LV | A reference only: the shifter draws almost nothing |
 | D1 (TX1) | Shifter B1 → A1 → SprintIR-R Rx_In | `Serial1`, 38400 8N1 |
 | D0 (RX1) | Shifter B2 ← A2 ← SprintIR-R Tx_Out | |

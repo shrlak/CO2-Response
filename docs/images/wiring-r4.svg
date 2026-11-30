@@ -57,7 +57,7 @@
   <text x="119" y="366" text-anchor="middle" class="s" fill="#c0392b">isolation barrier</text>
   <text x="119" y="380" text-anchor="middle" class="s">Micro-B: computer · USB-A: Uno</text>
   <text x="119" y="394" text-anchor="middle" class="s">≤100 mA isolated power:</text>
-  <text x="119" y="408" text-anchor="middle" class="s">the Uno only</text>
+  <text x="119" y="408" text-anchor="middle" class="s">the Uno and the CO2 sensor</text>
   <path d="M204 318 H300" class="usb"/>
   <text x="252" y="308" text-anchor="middle" class="s">USB-C</text>
 
@@ -117,8 +117,8 @@
   <text x="1150" y="352" text-anchor="middle" class="s">VDD 3.25–5.5 V · ~21 mA</text>
   <path d="M850 320 H990" class="wu" marker-end="url(#arr)"/>
   <path d="M990 350 H850" class="wu" marker-end="url(#arr)"/>
-  <path d="M990 300 H950" class="wx"/>
-  <rect x="902" y="290" width="48" height="20" rx="4" fill="#ff8c00"/><text x="926" y="304" text-anchor="middle" class="lbl" fill="#fff">5V_EXT</text>
+  <path d="M990 300 H950" class="w5"/>
+  <rect x="914" y="290" width="36" height="20" rx="4" fill="#d62728"/><text x="932" y="304" text-anchor="middle" class="lbl" fill="#fff">5V</text>
   <use href="#gnd" x="970" y="396"/><path d="M990 374 H970 V396" class="wg"/>
 
   <!-- pump driver -->
@@ -149,7 +149,7 @@
   <text x="1155" y="532" text-anchor="middle" class="t b">5 V / 2 A wall adapter</text>
   <text x="1155" y="548" text-anchor="middle" class="s">SparkFun TOL-15312 → 2.1 mm</text>
   <text x="1155" y="561" text-anchor="middle" class="s">barrel jack (Adafruit 373)</text>
-  <text x="1155" y="577" text-anchor="middle" class="s">+ = 5V_EXT · − = common ⏚</text>
+  <text x="1155" y="577" text-anchor="middle" class="s">5V_EXT: the pump only · − = ⏚</text>
   <path d="M1060 530 H1030" class="wx"/>
   <rect x="982" y="520" width="48" height="20" rx="4" fill="#ff8c00"/><text x="1006" y="534" text-anchor="middle" class="lbl" fill="#fff">5V_EXT</text>
   <path d="M1060 570 H1030 V586" class="wg"/><use href="#gnd" x="1030" y="586"/>
@@ -168,7 +168,7 @@
     <rect x="0" y="0" width="230" height="196" fill="#fafafa" stroke="#ccc" rx="6"/>
     <text x="10" y="18" class="b">Wires</text>
     <path d="M10 34 H40" class="w5"/><text x="48" y="38" class="s">5V from the Uno (isolated USB)</text>
-    <path d="M10 54 H40" class="wx"/><text x="48" y="58" class="s">5V_EXT (wall adapter)</text>
+    <path d="M10 54 H40" class="wx"/><text x="48" y="58" class="s">5V_EXT (wall adapter): pump</text>
     <path d="M10 74 H40" class="w33"/><text x="48" y="78" class="s">3V3 from the Uno</text>
     <path d="M10 94 H40" class="wg"/><text x="48" y="98" class="s">GND (one common ground)</text>
     <path d="M10 114 H40" class="usb"/><text x="48" y="118" class="s">USB cables (C1–C3)</text>
