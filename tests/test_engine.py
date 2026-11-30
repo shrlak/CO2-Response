@@ -126,6 +126,48 @@ def test_co2_ramp_raises_the_warning_then_the_stop_alarm_which_breaks_the_silenc
     assert e.snapshot().alarms[0].id == "co2Stop"
 
 
+def test_alarms_off_mutes_tones_flashing_and_the_board_until_turned_back_on(tmp_path):
+    e = make_engine(tmp_path)
+    e.update_settings(hardware="digital")  # the Uno R4 board: an alarm LED and buzzer
+    e.connect("simulator")
+    sent: list[str] = []
+    send = e.source.send
+    e.source.send = lambda c: (sent.append(c), send(c))
+    flashes: list[str] = []
+    e.high_alarm_listeners.append(flashes.append)
+    run(e, 3)
+    e.toggle_silence()
+    e.disarm_alarms()
+    s = e.snapshot()
+    assert s.alarms_off and s.silence_ms == 0 and "alarmsOff" in ids(s)
+    played, n_sent = len(e.audio.played), len(sent)
+    # the stop limit is reached: the alarm is raised, shown and recorded, but nothing sounds,
+    # flashes or lights the board, and the new high-priority alarm does not turn them on
+    e.set_sim(etco2=70)
+    run(e, 15)
+    s = e.snapshot()
+    assert e.alarms.is_active("co2Stop") and s.alarms_off and s.alarms[0].id == "co2Stop"
+    assert e.audio.played[played:] == [] and flashes == []
+    assert {c for c in sent[n_sent:] if c.startswith("ALARM")} == {"ALARM 0"}
+    # no time limit, unlike a silence (120 s at most); Test alarm makes no sound either
+    e.test_alarm()
+    run(e, 130)
+    assert e.snapshot().alarms_off and e.audio.played[played:] == []
+    # turned back on: a chirp, then the stop alarm's tone, and the board's LED and buzzer
+    n_sent = len(sent)
+    e.arm_alarms()
+    run(e, 1)
+    s = e.snapshot()
+    assert not s.alarms_off and "alarmsOff" not in ids(s)
+    assert e.audio.played[played:][:2] == ["confirm", "high"]
+    assert "ALARM 2" in sent[n_sent:]
+    events = [x.text for x in e.log]
+    assert any(t.startswith("DISARMED") for t in events) and any(t.startswith("ARMED") for t in events)
+    # an app that starts again starts with the alarms on
+    e.shutdown()
+    assert not make_engine(tmp_path).snapshot().alarms_off
+
+
 def test_one_limit_without_a_stop_tier_is_a_high_priority_alarm(tmp_path):
     e = make_engine(tmp_path)
     e.update_settings(alarms=dataclasses.replace(e.settings.alarms, high_mm_hg=50, stop_mm_hg=None))

@@ -104,6 +104,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .pill { font-weight: 700; font-size: 13px; letter-spacing: 0.1em; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--muted); white-space: nowrap; }
 .pill.alarm { background: var(--alarm-high); border-color: var(--alarm-high); color: var(--on-alarm); }
 .pill.silenced { border-color: var(--alarm-med); color: var(--alarm-med); }
+.pill.alarms-off { border-color: var(--alarm-high); color: var(--alarm-high); }
 .pill.audio-off { border-color: var(--advisory); color: var(--advisory); }
 .pill.armed { border-color: var(--ok); color: var(--ok); }
 .clock { font-size: 24px; font-weight: 600; min-width: 5.4em; text-align: right; }
@@ -257,6 +258,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .key.need { border-color: var(--advisory); color: var(--advisory); }
 .key.active { border-color: var(--alarm-med); color: var(--alarm-med); }
 .key.rec-on { border-color: var(--alarm-high); color: var(--alarm-high); }
+.key.off { border: 2px solid var(--alarm-high); color: var(--alarm-high); }
 .key.primary { border-color: var(--text); }
 
 .popover {

@@ -168,6 +168,17 @@ def test_simulator_alarms_and_themes(page, site_url):
     sync_api.expect(page.locator(".alarm-slot")).to_contain_text("STOP TEST", timeout=15_000)
     sync_api.expect(page.locator("[data-testid=tile-etco2]")).to_have_class(re.compile("alarm-high"))
     sync_api.expect(page.locator(".pill")).to_contain_text("ALARM")
+    # the alarms can be turned off completely, after a question: the stop alarm stays on the
+    # screen, steady, and nothing sounds until they are turned back on
+    page.once("dialog", lambda d: d.accept())
+    page.locator('.key[data-act="alarms-off"]').click()
+    sync_api.expect(page.locator(".pill")).to_have_text("ALARMS OFF")
+    sync_api.expect(page.locator(".alarm-slot")).to_contain_text("alarms off")
+    sync_api.expect(page.locator(".alarm-slot")).not_to_have_class(re.compile("flash"))
+    sync_api.expect(page.locator("[data-testid=tile-etco2] .val")).not_to_have_class(re.compile("flash"))
+    page.locator('.key[data-act="arm-alarms"]').click()
+    sync_api.expect(page.locator(".pill")).to_have_text("ALARM")
+    sync_api.expect(page.locator(".alarm-slot")).to_have_class(re.compile("flash"))
     # the stop tier can be switched off; its number row goes with it
     page.locator('[data-act="drawer-open"]').click()
     page.locator("#drawer-stopon").uncheck()

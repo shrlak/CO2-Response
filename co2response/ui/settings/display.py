@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QVBoxLayout
 from ... import __version__, updater
 from ...engine.monitor import MonitorEngine, Snapshot
 from ...forms import PROCESSING_FIELDS, SPO2_FIELDS
-from ..alarm_form import AlarmForm
+from ..alarm_form import AlarmForm, confirm_alarms_off
 from ..spec_form import SpecForm
 from ..widgets import (
     Form,
@@ -19,6 +19,7 @@ from ..widgets import (
     hbox,
     label,
     set_combo,
+    set_prop,
     toggle,
 )
 from .common import Page
@@ -112,19 +113,31 @@ class AlarmsPage(Page):
         self.form = AlarmForm(engine)
         lay.addWidget(self.form)
         self.arm = button("Arm audio", lambda: engine.arm_audio(), kind="primary")
-        lay.addLayout(hbox(self.arm, button("Test alarm (high, then medium tone)", self._test), stretch_end=True))
+        self.off = button("Turn alarms off…", self._toggle_off)
+        self.off.setAccessibleName("Turn the alarms off or back on")
+        lay.addLayout(hbox(self.arm, button("Test alarm (high, then medium tone)", self._test), self.off, stretch_end=True))
         self.audio = label("", "note", wrap=True)
         lay.addWidget(self.audio)
         lay.addStretch(1)
 
     def _test(self) -> None:
-        if not self.engine.audio.armed:
+        if self.engine.alarms.is_disarmed():
+            self.window.toast("The alarms are off: turn them back on to hear the test tones.")
+        elif not self.engine.audio.armed:
             self.window.toast("No sound output is armed: press Arm audio first to hear the test tones.")
         self.engine.test_alarm()
+
+    def _toggle_off(self) -> None:
+        if self.engine.alarms.is_disarmed():
+            self.engine.arm_alarms()
+        else:
+            confirm_alarms_off(self, self.engine)
 
     def refresh(self, s: Snapshot, force: bool = False) -> None:
         self.form.refresh(s.settings.alarms, s)
         self.arm.setText(f"Audio armed ({s.audio_backend})" if s.audio_armed else "Arm audio")
+        self.off.setText("Turn alarms back on" if s.alarms_off else "Turn alarms off…")
+        set_prop(self.off, "kind", "primary" if s.alarms_off else "")
         a = self.engine.audio
         self.audio.setText(
             "Tones play through the computer's speaker." if s.audio_backend == "speaker" else f"No sound device was found ({a.error}); alarms use the system beep." if s.audio_armed else f"No sound output: {a.error or 'unknown'}"

@@ -45,6 +45,7 @@ class MainWindow(QMainWindow):
         self.strip = AlarmStrip()
         self.strip.acknowledge.connect(engine.acknowledge)
         self.strip.arm_audio.connect(lambda: engine.arm_audio())
+        self.strip.arm_alarms.connect(lambda: engine.arm_alarms())
         self.stack = QStackedWidget()
         for w in (self.header, self.strip):
             lay.addWidget(w)
@@ -185,11 +186,12 @@ class MainWindow(QMainWindow):
         self.strip.update_from(s, blink_fast, blink_slow)
         cur = self.stack.currentWidget()
         if cur is self.monitor:
-            self.monitor.refresh(s, blink_fast)
+            self.monitor.refresh(s, blink_fast and not s.alarms_off)
         elif cur is self.settings_screen:
             self.settings_screen.refresh(s)
         # the title flashes during a high-priority alarm so it shows in the taskbar
-        if e.alarms.active_priority() == "high":
+        # (not while the operator has turned the alarms off)
+        if e.alarms.active_priority() == "high" and not s.alarms_off:
             self._title_flip = not self._title_flip
             self.setWindowTitle(f"▲ ALARM · {APP_NAME}" if self._title_flip else f"{APP_NAME} Monitor")
         elif self.windowTitle() != f"{APP_NAME} Monitor":

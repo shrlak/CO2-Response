@@ -185,6 +185,7 @@ QPushButton#softkey[state="armed"] {{ border-color: {p.ok}; }}
 QPushButton#softkey[state="need"] {{ border-color: {p.advisory}; }}
 QPushButton#softkey[state="active"] {{ border-color: {p.alarm_med}; }}
 QPushButton#softkey[state="rec"] {{ border-color: {p.alarm_high}; }}
+QPushButton#softkey[state="off"] {{ border-color: {p.alarm_high}; border-width: 2px; }}
 QPushButton[expand="true"] {{ min-height: 0; padding: 0; font-size: 17px; font-weight: 700; background: {p.panel2}; border: 1px solid {p.border}; border-radius: 3px; }}
 QPushButton[expand="true"]:checked {{ color: {p.co2}; border-color: {p.co2}; }}
 QFrame#simpanel {{ background: {p.panel}; border: 1px solid {p.border}; border-radius: 4px; }}
