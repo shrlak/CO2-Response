@@ -16,7 +16,7 @@ OUT = Path(__file__).resolve().parents[1] / "docs" / "images" / "connections-r4.
 W, H = 1720, 1230
 COL = {
     "5v": "#d62728",  # +5V from the Arduino (isolated USB)
-    "ext": "#ff7f0e",  # +5V_EXT from the wall adapter
+    "ext": "#ff7f0e",  # +5V_EXT from the wall adapter: the pump only
     "3v3": "#9467bd",
     "gnd": "#111111",
     "sda": "#1f77b4",
@@ -129,7 +129,7 @@ text(316, RAIL["ext"] + 4, "+5V_EXT", 11, "end", "bold", COL["ext"])
 text(316, RAIL["5v"] + 4, "+5V", 11, "end", "bold", COL["5v"])
 text(316, RAIL["gnd"] + 4, "GND", 11, "end", "bold", COL["gnd"])
 text(1196, 358, "BREADBOARD POWER RAILS:", 11, weight="bold", fill="#7a6a3a")
-text(1368, 358, "+5V_EXT = wall adapter · +5V = Arduino 5V", 10, fill="#555")
+text(1368, 358, "+5V_EXT = wall adapter (pump) · +5V = Arduino 5V", 10, fill="#555")
 text(1196, 374, "(isolated USB) · GND = every ground. Never join the two +5 V rails.", 10, weight="bold", fill="#c0392b")
 
 # ------------------------------------------------------------------ the Arduino
@@ -164,7 +164,7 @@ text(68, 472, "computer side", 9, "middle", fill="#444")
 text(172, 458, "USB-A socket", 11, "middle", "bold", "#00585e")
 text(172, 472, "device side", 9, "middle", fill="#444")
 text(120, 514, "isolation barrier", 10, "middle", fill="#c0392b")
-text(120, 530, "≤100 mA: the Uno only", 10, "middle", fill="#444")
+text(120, 530, "≤100 mA: Uno + CO2 sensor", 10, "middle", fill="#444")
 wire([(220, AY + 47), (AX - 14, AY + 47)], "#555", 7)
 text(228, AY + 22, "C2", 12, weight="bold")
 text(228, AY + 36, "USB-A → USB-C", 10, weight="bold")
@@ -217,9 +217,9 @@ tag(A1 - 18, 176, 8, COL["tx"])
 tag(A2 + 2, 176, 9, COL["rx"])
 tag(LG + 22, 176, 10, COL["gnd"])
 VX = 1010
-wire([(sp["4"], SP_Y1), (sp["4"], 166), (VX, 166), (VX, RAIL["ext"])], COL["ext"])
-dot(VX, RAIL["ext"], COL["ext"])
-tag(VX, 236, 11, COL["ext"])
+wire([(sp["4"], SP_Y1), (sp["4"], 166), (VX, 166), (VX, RAIL["5v"])], COL["5v"])
+dot(VX, RAIL["5v"], COL["5v"])
+tag(VX, 236, 11, COL["5v"])
 wire([(A1, LS_Y1), (TX["D1/TX"], TOP_Y)], COL["tx"])
 wire([(A2, LS_Y1), (TX["D0/RX"], TOP_Y)], COL["rx"])
 tag(A1 - 18, 272, 6, COL["tx"])
@@ -404,8 +404,8 @@ LY = H - 140
 box(20, LY, W - 40, 124, fill="#fafafa", stroke="#ccc")
 text(34, LY + 22, "Wire colours (suggested; keep red, orange and black for power)", 12, weight="bold")
 items = [
-    ("5v", "+5V from the Arduino (W1, W4)"),
-    ("ext", "+5V_EXT, wall adapter (W11, W15, W18)"),
+    ("5v", "+5V from the Arduino (W1, W4, W11)"),
+    ("ext", "+5V_EXT, wall adapter: the pump (W15, W18)"),
     ("3v3", "3V3 reference (W3)"),
     ("gnd", "ground (W2, W5, W10, W13, W19; W20 joins the two GND rails)"),
     ("tx", "Arduino TX → sensor Rx_In (W6, W8)"),

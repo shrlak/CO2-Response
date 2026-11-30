@@ -4,7 +4,7 @@
 //                                        (FLOW_ON_ARDUINO 0, sent as 9999 here), or on I2C
 //                                        0x40 at 5 V on SDA/SCL (FLOW_ON_ARDUINO 1)
 //   GSS SprintIR-R-20 CO2 sensor         Serial1 (D0/D1) at 38400 baud, 3 V logic through
-//                                        the BSS138 level shifter, powered from 5V_EXT
+//                                        the BSS138 level shifter, powered from the Uno's 5V
 //   ZR370-02PM sample pump               IRLZ44N Q1 on D10 (PWM), powered from 5V_EXT
 //   valve reed switch D3, alarm LED D13 (built in), optional button D2, optional buzzer D8,
 //   optional valve servo D6. USB to the computer through the ADuM4160 isolator.
@@ -24,8 +24,8 @@
 // buzzer when the app asks ("ALARM 0|1|2"), and sounds them by itself if the app's
 // heartbeat stops.
 //
-// Robustness: the CO2 sensor is sent its set-up again while it is not answering (it is often
-// unpowered when the board starts); a data line that does not fit in the USB buffer is skipped
+// Robustness: the CO2 sensor is sent its set-up again while it is not answering (it can miss it
+// while starting up, or be unplugged); a data line that does not fit in the USB buffer is skipped
 // (the sequence number shows the gap) rather than stalling the loop; and the microcontroller's
 // own watchdog restarts the board if the loop stops, after which the board says RST,WDT and
 // arms the host watchdog, so the buzzer sounds unless the app is sending heartbeats.

@@ -10,10 +10,10 @@ in docs/wiring.md and the README. The board is drawn on its side: turn it uprigh
 down the page.
 
 Rails, named by the side they sit on (follow the red + and blue - lines printed on your board):
-    + rail, a side  = +5V_EXT   wall adapter, for the pump and the SprintIR-R
+    + rail, a side  = +5V_EXT   wall adapter, for the pump only
     - rail, a side  = GND
     - rail, j side  = GND       joined to the a-side GND rail by W20
-    + rail, j side  = +5V       Arduino 5V (isolated USB), for the level shifter
+    + rail, j side  = +5V       Arduino 5V (isolated USB), for the level shifter and the SprintIR-R
 """
 
 from __future__ import annotations
@@ -491,7 +491,7 @@ wire(7, "rx", [(TX["D0/RX"], T), (TX["D0/RX"], 690), (cx(24), 690), hole("j24")]
 wire(8, "tx", [hole("a23"), (cx(23), 260), (SP[1][0], 240), SP[1]], "a23 (shifter A1)", "SprintIR-R pin 1 Rx_In", badge=(cx(23) - 4, 290))
 wire(9, "rx", [hole("a24"), (cx(24), 250), (SP[2][0], 232), SP[2]], "a24 (shifter A2)", "SprintIR-R pin 2 Tx_Out", badge=(cx(24) + 4, 262))
 wire(10, "gnd", [hole("a26"), (cx(26), 240), (SP[3][0], 224), SP[3]], "a26 (shifter GND, 3 V side)", "SprintIR-R pin 3 GND", badge=(cx(26) + 2, 290))
-wire(11, "ext", [hole("T+:28"), (cx(28), 270), (SP[4][0], 250), SP[4]], "T+:28", "SprintIR-R pin 4 VDD", badge=(SP[4][0] + 26, 262))
+wire(11, "5v", [hole("B+:29"), (cx(29), 664), (1165, 664), (1165, 236), (SP[4][0], 236), SP[4]], "B+:29", "SprintIR-R pin 4 VDD", badge=(1165, 456))
 
 # Pump
 wire(12, "pwm", [(TX["D10"], T), (TX["D10"], 740), (cx(3), 740), hole("j3")], "Arduino D10", "j3 (R1, then Q1's gate)", badge=(cx(3), 660))
@@ -515,10 +515,10 @@ MY = 1084
 rect(20, MY, W - 40, 112, fill="#fbf9f3", stroke="#d8d0b8")
 text(34, MY + 22, "What goes on each rail", 13, weight="bold")
 rails = [
-    ("T+", "#f58231", "+ rail, a side = +5V_EXT", "in: W18 from J1's end pin · out: W11 SprintIR-R VDD, W15 pump +"),
+    ("T+", "#f58231", "+ rail, a side = +5V_EXT", "in: W18 from J1's end pin · out: W15 pump +"),
     ("T-", "#1b1b1b", "− rail, a side = GND", "in: W19 from J1's middle pin · joined to the j-side − rail by W20"),
     ("B-", "#1b1b1b", "− rail, j side = GND", "in: W2 Arduino GND · out: W5 shifter, W13 Q1 source, R2, W17 reed switch"),
-    ("B+", "#e6194b", "+ rail, j side = +5V", "in: W1 Arduino 5V · out: W4 shifter HV"),
+    ("B+", "#e6194b", "+ rail, j side = +5V", "in: W1 Arduino 5V · out: W4 shifter HV, W11 SprintIR-R VDD"),
 ]
 text(1000, MY + 44, "Never join the two + rails: they are different supplies.", 11, weight="bold", fill="#c0392b")
 text(1000, MY + 63, "Both − rails are GND and must be joined (W20).", 11, fill="#333")

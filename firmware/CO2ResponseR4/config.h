@@ -9,8 +9,11 @@
 //   Adafruit 757 BSS138 4-channel level shifter (the SprintIR's 3.3 V UART)
 //   Adafruit 2107 ADuM4160/ADuM5000 USB isolator (computer <-> board)
 //   ZR370-02PM 4.5 V air pump (the CO2 sample pump) switched by an IRLZ44N
-//   5 V / 2 A wall adapter + 2.1 mm barrel jack (the 5V_EXT rail: pump and SprintIR)
+//   5 V / 2 A wall adapter + 2.1 mm barrel jack (the 5V_EXT rail: the pump only)
 //   Adafruit 375 magnetic contact switch (the valve handle's position)
+// The SprintIR-R and the level shifter run from the Uno's 5V (the isolator's supply: the Uno
+// about 33 mA, the SprintIR-R about 21 mA, 40 mA peak, inside its 100 mA), so the CO2 sensor is
+// powered whenever the board is. The pump (about 0.5 A) is too much for the isolator: 5V_EXT only.
 #pragma once
 
 #define FW_VERSION "2.3.0"
@@ -58,9 +61,8 @@
 #define CO2_DEFAULT_MULTIPLIER 10  // the 0-20 % part reports in units of 10 ppm
 #define CO2_TIMEOUT_MS 500    // no reading for this long = the sensor is not answering
 // While the sensor is not answering, the board sends it its set-up commands (streaming
-// mode, the output field, the multiplier query) again this often. The wall adapter is
-// plugged in after the USB cable, so at the board's start the sensor is often still
-// unpowered and misses them; a dip in 5V_EXT when the pump starts can also restart it.
+// mode, the output field, the multiplier query) again this often, so a sensor that missed
+// them while it was starting up, or was unplugged or restarted, is set up again by itself.
 // The first resend after an outage is reported as E,CO2_RESTART. 0 = send them only at start-up.
 #define CO2_REINIT_MS 2000
 

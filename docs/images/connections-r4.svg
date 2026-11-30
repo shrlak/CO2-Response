@@ -11,7 +11,7 @@
 <text x="316" y="320" font-size="11" text-anchor="end" font-weight="bold" fill="#d62728">+5V</text>
 <text x="316" y="336" font-size="11" text-anchor="end" font-weight="bold" fill="#111111">GND</text>
 <text x="1196" y="358" font-size="11" text-anchor="start" font-weight="bold" fill="#7a6a3a">BREADBOARD POWER RAILS:</text>
-<text x="1368" y="358" font-size="10" text-anchor="start" font-weight="normal" fill="#555">+5V_EXT = wall adapter · +5V = Arduino 5V</text>
+<text x="1368" y="358" font-size="10" text-anchor="start" font-weight="normal" fill="#555">+5V_EXT = wall adapter (pump) · +5V = Arduino 5V</text>
 <text x="1196" y="374" font-size="10" text-anchor="start" font-weight="bold" fill="#c0392b">(isolated USB) · GND = every ground. Never join the two +5 V rails.</text>
 <rect x="330" y="410" width="540" height="300" rx="10" fill="#e8f4f6" stroke="#00878f" stroke-width="2.2"/>
 <rect x="415" y="419" width="10" height="10" fill="#222" stroke="#000"/>
@@ -102,7 +102,7 @@
 <text x="172" y="458" font-size="11" text-anchor="middle" font-weight="bold" fill="#00585e">USB-A socket</text>
 <text x="172" y="472" font-size="9" text-anchor="middle" font-weight="normal" fill="#444">device side</text>
 <text x="120" y="514" font-size="10" text-anchor="middle" font-weight="normal" fill="#c0392b">isolation barrier</text>
-<text x="120" y="530" font-size="10" text-anchor="middle" font-weight="normal" fill="#444">≤100 mA: the Uno only</text>
+<text x="120" y="530" font-size="10" text-anchor="middle" font-weight="normal" fill="#444">≤100 mA: Uno + CO2 sensor</text>
 <path d="M220 457 L316 457" fill="none" stroke="#555" stroke-width="7" stroke-linejoin="round"/>
 <text x="228" y="432" font-size="12" text-anchor="start" font-weight="bold" fill="#111">C2</text>
 <text x="228" y="446" font-size="10" text-anchor="start" font-weight="bold" fill="#111">USB-A → USB-C</text>
@@ -163,10 +163,10 @@
 <text x="808" y="180.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#17becf">W9</text>
 <rect x="835.0" y="167" width="30" height="18" rx="9" fill="#fff" stroke="#111111" stroke-width="2"/>
 <text x="850" y="180.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#111111">W10</text>
-<path d="M850 150 L850 166 L1010 166 L1010 300" fill="none" stroke="#ff7f0e" stroke-width="2.6" stroke-linejoin="round"/>
-<circle cx="1010" cy="300" r="4.2" fill="#ff7f0e"/>
-<rect x="995.0" y="227" width="30" height="18" rx="9" fill="#fff" stroke="#ff7f0e" stroke-width="2"/>
-<text x="1010" y="240.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#ff7f0e">W11</text>
+<path d="M850 150 L850 166 L1010 166 L1010 316" fill="none" stroke="#d62728" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="1010" cy="316" r="4.2" fill="#d62728"/>
+<rect x="995.0" y="227" width="30" height="18" rx="9" fill="#fff" stroke="#d62728" stroke-width="2"/>
+<text x="1010" y="240.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#d62728">W11</text>
 <path d="M784 254 L784 424" fill="none" stroke="#2ca02c" stroke-width="2.6" stroke-linejoin="round"/>
 <path d="M806 254 L806 424" fill="none" stroke="#17becf" stroke-width="2.6" stroke-linejoin="round"/>
 <rect x="754.0" y="263" width="24" height="18" rx="9" fill="#fff" stroke="#2ca02c" stroke-width="2"/>
@@ -363,9 +363,9 @@
 <rect x="20" y="1090" width="1680" height="124" rx="6" fill="#fafafa" stroke="#ccc" stroke-width="1.6"/>
 <text x="34" y="1112" font-size="12" text-anchor="start" font-weight="bold" fill="#111">Wire colours (suggested; keep red, orange and black for power)</text>
 <path d="M34 1132 L68 1132" fill="none" stroke="#d62728" stroke-width="3.4" stroke-linejoin="round"/>
-<text x="76" y="1136" font-size="11" text-anchor="start" font-weight="normal" fill="#111">+5V from the Arduino (W1, W4)</text>
+<text x="76" y="1136" font-size="11" text-anchor="start" font-weight="normal" fill="#111">+5V from the Arduino (W1, W4, W11)</text>
 <path d="M454 1132 L488 1132" fill="none" stroke="#ff7f0e" stroke-width="3.4" stroke-linejoin="round"/>
-<text x="496" y="1136" font-size="11" text-anchor="start" font-weight="normal" fill="#111">+5V_EXT, wall adapter (W11, W15, W18)</text>
+<text x="496" y="1136" font-size="11" text-anchor="start" font-weight="normal" fill="#111">+5V_EXT, wall adapter: the pump (W15, W18)</text>
 <path d="M874 1132 L908 1132" fill="none" stroke="#9467bd" stroke-width="3.4" stroke-linejoin="round"/>
 <text x="916" y="1136" font-size="11" text-anchor="start" font-weight="normal" fill="#111">3V3 reference (W3)</text>
 <path d="M1294 1132 L1328 1132" fill="none" stroke="#111111" stroke-width="3.4" stroke-linejoin="round"/>
