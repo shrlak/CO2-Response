@@ -140,6 +140,35 @@ def test_acknowledging_silences_audio_and_silence_re_arms():
     assert [x.kind for x in log] == ["start", "acknowledged", "silenced", "rearmed"]
 
 
+def test_turned_off_alarms_stay_off_until_turned_back_on():
+    e, log = make(delay_breaths=1)
+    e.disarm(0)
+    assert e.is_disarmed() and e.disarmed_since() == 0
+    # a high-priority alarm is still raised and logged, but does not turn the alarms back on
+    e.on_breath(60, 1000)
+    r = e.get("co2High")
+    assert (r.state, r.priority) == ("active", "high") and e.is_disarmed()
+    # no time limit, unlike a silence; and nothing is sounding to silence or acknowledge away
+    e.tick(3_600_000)
+    e.acknowledge(3_600_000)
+    assert e.is_disarmed() and not e.is_silenced(3_600_000)
+    e.arm(3_700_000)
+    assert not e.is_disarmed() and e.disarmed_since() is None
+    e.arm(3_800_000)  # already on: nothing more is logged
+    assert [x.kind for x in log] == ["disarmed", "start", "acknowledged", "armed"]
+
+
+def test_turning_the_alarms_off_ends_a_silence():
+    e, log = make()
+    e.silence(0)
+    e.disarm(1000)
+    e.disarm(2000)  # already off: nothing more is logged
+    assert not e.is_silenced(1000) and e.silence_remaining_ms(1000) == 0
+    e.arm(5000)
+    assert not e.is_silenced(5000)
+    assert [x.kind for x in log] == ["silenced", "disarmed", "armed"]
+
+
 def test_never_silences_for_more_than_120_s():
     e, _ = make(silence_sec=600)
     e.silence(0)

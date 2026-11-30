@@ -314,6 +314,33 @@ def test_terminal_monitor_runs_a_whole_test(tmp_path, monkeypatch):
     asyncio.run(go())
 
 
+def test_terminal_monitor_turns_the_alarms_off_when_d_is_pressed_twice(tmp_path, monkeypatch):
+    pytest.importorskip("textual")
+    from co2response.tui.app import AlarmBar, MonitorApp
+
+    monkeypatch.setenv("CO2R_HOME", str(tmp_path))
+
+    async def go():
+        app = MonitorApp(sim=True)
+        async with app.run_test(size=(150, 46)) as pilot:
+            await pilot.pause(0.5)
+            e = app.engine
+            await pilot.press("d")
+            await pilot.pause(0.1)
+            assert not e.alarms.is_disarmed()  # the first press only asks
+            await pilot.press("d")
+            await pilot.pause(0.6)
+            assert e.alarms.is_disarmed()
+            assert "ALARMS OFF" in str(app.query_one(AlarmBar).render())
+            await pilot.press("d")  # once turns them back on
+            await pilot.pause(0.6)
+            assert not e.alarms.is_disarmed()
+            assert "ALARMS OFF" not in str(app.query_one(AlarmBar).render())
+            await pilot.press("q")
+
+    asyncio.run(go())
+
+
 def test_smooth_text_drawing(monkeypatch):
     # terminals without pictures: lines and digits from block characters, fitted to the picture
     from rich.console import Console

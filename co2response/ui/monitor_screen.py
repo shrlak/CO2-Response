@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from ..engine.monitor import MonitorEngine, Snapshot
 from ..processing.co2 import mmhg_to_pct
-from .alarm_form import AlarmForm
+from .alarm_form import AlarmForm, confirm_alarms_off
 from .monitor_widgets import NumericTile, SweepWidget
 from .sim_panel import SimPanel
 from .trend import TrendPanel
@@ -124,7 +124,7 @@ class SoftKey(QPushButton):
         self.sub.setText(sub)
         set_prop(self, "state", state or "")
         if palette is not None:
-            color = {"armed": palette.ok, "need": palette.advisory, "active": palette.alarm_med, "rec": palette.alarm_high}.get(state or "", palette.text)
+            color = {"armed": palette.ok, "need": palette.advisory, "active": palette.alarm_med, "rec": palette.alarm_high, "off": palette.alarm_high}.get(state or "", palette.text)
             self.main.setStyleSheet(f"font-weight:600; font-size:15px; letter-spacing:1px; color:{color};")
             self.sub.setStyleSheet(f"font-size:12px; color:{palette.muted};")
         self.setAccessibleName(f"{main}. {sub}")
@@ -344,7 +344,7 @@ class MonitorScreen(QWidget):
         keys = QHBoxLayout()
         keys.setSpacing(6)
         self.k_silence = SoftKey(engine.toggle_silence)
-        self.k_audio = SoftKey(lambda: engine.arm_audio())
+        self.k_audio = SoftKey(self.alarm_key)
         self.k_mark = SoftKey(self.mark)
         self.k_rec = SoftKey(self.toggle_recording.emit)
         self.k_freeze = SoftKey(lambda: engine.set_frozen(not engine.frozen))
@@ -366,6 +366,17 @@ class MonitorScreen(QWidget):
     def mark(self) -> None:
         m = self.engine.add_marker()
         self.popover.open_for(m.id, m.label, self.k_mark)
+
+    def alarm_key(self) -> None:
+        """The alarms key: turns the alarms back on, arms the sound output, or (once
+        both are on) asks whether to turn the alarms off."""
+        e = self.engine
+        if e.alarms.is_disarmed():
+            e.arm_alarms()
+        elif not e.audio.armed:
+            e.arm_audio()
+        else:
+            confirm_alarms_off(self, e)
 
     def show_drawer(self) -> None:
         self.drawer.form.refresh(self.engine.settings.alarms)
@@ -553,7 +564,10 @@ class MonitorScreen(QWidget):
         a = st.alarms
         silenced = s.silence_ms > 0
         self.k_silence.set("Cancel silence" if silenced else "Silence", f"{mss(s.silence_ms)} left" if silenced else f"{a.silence_sec:g} s", "active" if silenced else None, p)
-        self.k_audio.set("Audio armed" if s.audio_armed else "Arm audio", f"tones via {s.audio_backend}" if s.audio_armed else "no sound output yet", "armed" if s.audio_armed else "need", p)
+        if s.alarms_off:
+            self.k_audio.set("Alarms OFF", "press to turn them on", "off", p)
+        else:
+            self.k_audio.set("Audio armed" if s.audio_armed else "Arm audio", f"tones via {s.audio_backend} · press for off" if s.audio_armed else "no sound output yet", "armed" if s.audio_armed else "need", p)
         self.k_mark.set("Mark event", "hotkey M", None, p)
         self.k_rec.set("■ Stop rec" if s.recording.active else "● Record", "finishes the CSV file" if s.recording.active else "one CSV per session", "rec" if s.recording.active else None, p)
         self.k_freeze.set("Unfreeze" if s.frozen else "Freeze", "waveforms only", "active" if s.frozen else None, p)

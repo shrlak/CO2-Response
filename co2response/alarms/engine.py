@@ -12,6 +12,10 @@
 - High and medium alarms latch: once the condition clears they stay, marked resolved,
   until acknowledged. Advisories come and go on their own.
 - Silence mutes audio for ``silence_sec`` (≤ 120 s) and then re-arms by itself.
+- Disarm turns the alarm outputs off completely, with no time limit: no tone, no
+  flashing and nothing on the board's buzzer or LED, and a new alarm, high priority
+  included, does not turn them back on. Only ``arm`` does. While disarmed, alarms are
+  still raised, shown and logged, so the record stays complete.
 - New settings take effect at once: the recent breaths and live CO2 are kept, so a
   changed limit, delay, hysteresis or alarm source is checked against them the
   moment it is set, not at the next breath.
@@ -28,7 +32,7 @@ from ..jsfmt import js_num, to_fixed
 from ..settings import AlarmSettings
 
 # Alarm ids: co2Stop co2High co2Low apnea noData deviceLost adcError railCo2 railFlow
-#            railPneumo testTime test audioOff dropped checksum leak calibration settingsSave
+#            railPneumo testTime test audioOff alarmsOff dropped checksum leak calibration settingsSave
 PRIORITIES = ("high", "medium", "advisory")
 #: breaths and seconds of live CO2 kept so new settings can be checked at once
 #: (at least the longest trigger delays the settings allow)
@@ -60,6 +64,7 @@ class AlarmRecord:
 class AlarmLogEntry:
     t: float
     #: 'start' | 'resolved' | 'acknowledged' | 'cleared' | 'silenced' | 'unsilenced' | 'rearmed'
+    #: | 'disarmed' | 'armed'
     kind: str
     message: str
     id: str | None = None
@@ -78,6 +83,8 @@ class AlarmEngine:
         self._stop_since: float | None = None
         self._stop_clear_since: float | None = None
         self._silenced_until = 0.0
+        #: wall-clock ms when the operator turned the alarms off, or None while they are on
+        self._disarmed_since: float | None = None
         #: (t, EtCO2) of the latest breaths and (t, CO2) of the latest samples
         self._recent_breaths: deque[tuple[float, float]] = deque(maxlen=_KEEP_BREATHS)
         self._recent_live: deque[tuple[float, float]] = deque()
@@ -354,7 +361,8 @@ class AlarmEngine:
 
     def acknowledge(self, t: float, aid: str | None = None) -> None:
         """Acknowledge an alarm (the top one if no id). A resolved alarm is cleared; an
-        active one is marked acknowledged and the audio is silenced."""
+        active one is marked acknowledged and the audio is silenced (unless the alarms
+        are off, when there is nothing to silence)."""
         if aid is not None:
             r = self._records.get(aid)
         else:
@@ -373,6 +381,8 @@ class AlarmEngine:
         return min(120, self.settings.silence_sec)
 
     def silence(self, t: float) -> None:
+        if self.is_disarmed():
+            return  # nothing is sounding to silence
         self._silenced_until = t + self._silence_sec() * 1000
         self._log(AlarmLogEntry(t, "silenced", f"Audio silenced for {js_num(self._silence_sec())} s"))
 
@@ -390,6 +400,29 @@ class AlarmEngine:
 
     def is_silenced(self, t: float) -> bool:
         return t < self._silenced_until
+
+    def disarm(self, t: float) -> None:
+        """Turn the alarm outputs off until ``arm`` is called: no time limit, and a new
+        alarm does not undo it. Alarms are still raised, shown and logged."""
+        if self._disarmed_since is not None:
+            return
+        self._disarmed_since = t
+        self._silenced_until = 0
+        self._log(AlarmLogEntry(t, "disarmed", "Alarms turned off by the operator: no tones, flashing or board buzzer until they are turned back on"))
+
+    def arm(self, t: float) -> None:
+        """Turn the alarm outputs back on after ``disarm``."""
+        if self._disarmed_since is None:
+            return
+        self._disarmed_since = None
+        self._log(AlarmLogEntry(t, "armed", "Alarms turned back on"))
+
+    def is_disarmed(self) -> bool:
+        return self._disarmed_since is not None
+
+    def disarmed_since(self) -> float | None:
+        """Wall-clock ms when the alarms were turned off, or None while they are on."""
+        return self._disarmed_since
 
     def silence_remaining_ms(self, t: float) -> float:
         return max(0, self._silenced_until - t)

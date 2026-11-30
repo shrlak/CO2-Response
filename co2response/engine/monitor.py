@@ -100,6 +100,15 @@ TECHNICAL = ("noData", "apnea", "railCo2", "railFlow", "railPneumo", "adcError",
 AUTO_STOP = {"co2Stop": "stop limit", "apnea": "apnea", "spo2Low": "low SpO2"}
 #: breaths compared for the inspired-against-expired volume check
 LEAK_BREATHS = 5
+#: the notice shown while the operator has turned the alarms off
+ALARMS_OFF_MESSAGE = "ALARMS OFF: nothing sounds, flashes or lights the board until they are turned back on"
+#: the question every front end asks before turning the alarms off (title, text)
+ALARMS_OFF_QUESTION = (
+    "Turn the alarms off?",
+    "No alarm will sound, flash or light the board's LED or buzzer, however high the CO2 goes,"
+    " until you turn them back on. There is no time limit, and a new alarm does not turn them"
+    " back on. Alarms are still shown on the screen and written to the recording.",
+)
 #: how often the host tells the device it is alive (firmware with a watchdog), ms
 HEARTBEAT_MS = 1000
 #: a valve command the board has not answered within this long was not heard, ms
@@ -308,6 +317,9 @@ class Snapshot:
     test: TestState = field(default_factory=lambda: TestState("idle", TestWindow(None, None, None)))
     #: where the board's valve output stands: 'bag', 'air', or None if the device has none
     valve: str | None = None
+    #: the operator turned the alarms off (``MonitorEngine.disarm_alarms``): nothing sounds,
+    #: flashes or lights the board until they are turned back on
+    alarms_off: bool = False
     #: the board in use: 'digital' (Uno R4, SFM3300-250-D + SprintIR-R, units on the line) or
     #: 'analog' (ADS1115, volts on the line)
     hardware: str = "analog"
@@ -1590,7 +1602,9 @@ class MonitorEngine:
         since_breath = (now - self._last_breath_wall) / 1000
         a.set_condition("apnea", apnea_sec > 0 and connected and fresh and signal and since_breath > apnea_sec, now, "high", f"APNEA: no breath for {math.floor(since_breath)} s")
 
-        a.set_condition("audioOff", not self.audio.armed, now, "advisory", self.audio_off_message)
+        off = a.is_disarmed()
+        a.set_condition("audioOff", not self.audio.armed and not off, now, "advisory", self.audio_off_message)
+        a.set_condition("alarmsOff", off, now, "advisory", ALARMS_OFF_MESSAGE)
         dr = self._seq.drop_rate
         a.set_condition("dropped", connected and self._seq.received > 500 and dr > 0.001, now, "advisory", f"Dropped samples {dr * 100:.2f} % ({self._seq.dropped})")
         while self._bad_times and self._bad_times[0] < now - 60000:
@@ -1635,9 +1649,9 @@ class MonitorEngine:
         self._run_sim_test()
         self._drive_alarm_output(now)
 
-        # audio: highest active priority, unless silenced
+        # audio: highest active priority, unless silenced or the alarms are off
         pri = a.active_priority()
-        if pri and not a.is_silenced(now) and self.audio.armed:
+        if pri and not a.is_silenced(now) and not off and self.audio.armed:
             # repeated on the computer's clock, so a fast replay does not sound a burst of tones
             real = self._real_clock()
             if pri == "high" and real - self._last_high_tone >= 5000:
@@ -1698,8 +1712,9 @@ class MonitorEngine:
             # sound the new alarm right away rather than waiting for the repeat interval
             if e.priority == "high":
                 self._last_high_tone = 0
-                for fn in self.high_alarm_listeners:
-                    fn(e.message)
+                if not self.alarms.is_disarmed():
+                    for fn in self.high_alarm_listeners:
+                        fn(e.message)
             if e.priority == "medium":
                 self._last_med_tone = 0
 
@@ -1721,12 +1736,28 @@ class MonitorEngine:
         else:
             self.alarms.silence(now)
 
+    def disarm_alarms(self) -> None:
+        """Turn the alarms off completely until ``arm_alarms``: no tones, no flashing
+        and nothing on the board's buzzer or LED, with no time limit, and a new alarm
+        (even a high-priority one) does not turn them back on. Alarms are still checked,
+        shown on the screen and written to the recording, and the valve still goes back
+        to room air on its own (if the app switches it). Not saved: the app always
+        starts with the alarms on."""
+        self.alarms.disarm(self.clock())
+        self.tick()
+
+    def arm_alarms(self) -> None:
+        """Turn the alarms back on after ``disarm_alarms``. Also arms the sound output,
+        with its short chirp, so the operator hears that they are back."""
+        self.alarms.arm(self.clock())
+        self.arm_audio()
+
     def test_alarm(self) -> None:
         """High alarm with tone now, a medium tone after 4 s, cleared after 8 s."""
         self.alarms.set_condition("test", True, self.clock(), "high", "TEST ALARM: confirm you can see and hear this")
         self._last_high_tone = 0
         self.tick()
-        self.call_later(4000, lambda: self.audio.medium() if self.audio.armed else None)
+        self.call_later(4000, lambda: self.audio.medium() if self.audio.armed and not self.alarms.is_disarmed() else None)
         self.call_later(8000, lambda: self.alarms.set_condition("test", False, self.clock(), "high", ""))
 
     def set_frozen(self, on: bool) -> None:
@@ -2008,8 +2039,8 @@ class MonitorEngine:
         """Tell the board's alarm LED and buzzer what the monitor is alarming about:
         2 = a high-priority alarm (stop limit, apnea), 1 = a medium one (the warning
         limit, a technical fault), 0 = nothing. Silenced alarms keep the LED on (1)
-        but stop the buzzer. Sent on a change, and repeated every 5 s so a board that
-        missed one still follows."""
+        but stop the buzzer; with the alarms turned off, both stay off (0). Sent on a
+        change, and repeated every 5 s so a board that missed one still follows."""
         src = self._source
         if src is None or not (self._info or {}).get("ALARM"):
             return
@@ -2017,6 +2048,8 @@ class MonitorEngine:
         level = 2 if pri == "high" else 1 if pri == "medium" else 0
         if level == 2 and self.alarms.is_silenced(now):
             level = 1
+        if self.alarms.is_disarmed():
+            level = 0
         if level != self._alarm_out or now - self._alarm_out_at >= 5000:
             self._alarm_out, self._alarm_out_at = level, now
             src.send(f"ALARM {level}")
@@ -2350,6 +2383,7 @@ class MonitorEngine:
             i2c_scan=self._i2c_scan,
             test=self.test_state(now),
             valve=("bag" if self._valve else "air") if self.valve_available() else None,
+            alarms_off=self.alarms.is_disarmed(),
             hardware=self.hardware,
             single_flow=self.single_flow,
             capno=self._merge.fresh_numbers if self._merge is not None else None,

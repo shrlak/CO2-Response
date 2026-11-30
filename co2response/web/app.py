@@ -15,7 +15,7 @@ import time
 import js
 
 from .. import APP_NAME, __version__
-from ..engine.monitor import MonitorEngine
+from ..engine.monitor import ALARMS_OFF_QUESTION, MonitorEngine
 from ..storage.library import ChunkedSessionLibrary
 from ..storage.session_file import parse_session_text
 from . import dom
@@ -112,7 +112,7 @@ class WebApp:
             run(self.wake.acquire() if s.status == "connected" else self.wake.release())
             if s.status != "connected":
                 run(self.refresh_known_port())
-        if e.alarms.active_priority() == "high":
+        if e.alarms.active_priority() == "high" and not s.alarms_off:
             self._title_flip = not self._title_flip
             js.document.title = f"▲ ALARM · {APP_NAME}" if self._title_flip else f"{APP_NAME} Monitor"
         elif js.document.title != f"{APP_NAME} Monitor":
@@ -231,6 +231,12 @@ def _install_actions(app: WebApp) -> None:
             app.settings.tab = data(el, "arg")
         app.show("settings")
 
+    def alarms_off(_el):
+        title, text = ALARMS_OFF_QUESTION
+        if js.window.confirm(f"{title}\n\n{text}"):
+            e.disarm_alarms()
+            app.refresh()
+
     actions(
         ack=lambda el: (e.acknowledge(data(el, "arg")), app.refresh()),
         record=lambda el: app.toggle_recording(),
@@ -238,6 +244,8 @@ def _install_actions(app: WebApp) -> None:
         **{
             "alarm-more": lambda el: (setattr(app, "alarm_list_open", not app.alarm_list_open), app.refresh()),
             "arm-audio": lambda el: (e.arm_audio(), app.refresh()),
+            "arm-alarms": lambda el: (e.arm_alarms(), app.refresh()),
+            "alarms-off": alarms_off,
             "start-sim": lambda el: (e.connect("simulator"), app.monitor.sim.bump(), app.show("monitor")),
             "connect-serial": lambda el: app.choose_port(),
             "connect-bridge": lambda el: app.connect_bridge(),
