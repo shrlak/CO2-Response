@@ -69,13 +69,27 @@ Then:
 co2response-tui --sim
 ```
 
-**Updating.** The **standalone app** (the downloaded `.exe`, `.dmg` or Linux app) updates itself: **every time the app is closed** it checks the project's GitHub Releases, downloads a newer version, checks its size and SHA-256 and installs it, so the next start runs it (a small window shows the progress; **Skip** stops it before anything is installed). While it runs it also checks once a day in the background and installs what it found at the next start. Nothing changes during a recording. The previous version is kept beside it (`CO2-Response.exe.old`, `CO2-Response.app.old`, `CO2-Response.old/`), and if an update cannot be installed the current version simply keeps running. Turn it off in **Settings → Display & units → Updates**, or set the environment variable `CO2R_NO_UPDATE=1` for a computer that must never change; `co2response --update` (or **Check now**) updates right away. Every recording's header says which version made it. The terminal program (`co2response-terminal`) and the pip/source installs do not update themselves. For those:
+**Updating, from inside the app.** Every way of installing CO2-Response can be updated without leaving it:
+
+- **In the desktop window:** when a newer version is out, an **Update to v…** button appears in the header bar. Press it (or **Settings → Display & units → Updates → Check for updates…**): the app looks for the newest release, downloads it while the monitor keeps running (a small window shows the progress; **Cancel** stops it), asks, then closes, installs it and opens again with the same options. It refuses while a recording is on.
+- **In the terminal monitor:** press **`u`**. When a newer version is out the status bar says so (`v… is out: u to update`). After you confirm, the monitor closes, installs it and starts again in the same terminal.
+
+How it installs depends on what you downloaded:
+
+| Installed as | The update |
+| --- | --- |
+| **Standalone app** (`.exe`, `.dmg`, Linux app) | Downloads the release file, checks its size and SHA-256 and swaps it in. It also updates **every time the app is closed**, and checks once a day in the background and installs what it found at the next start. |
+| **Terminal program** (`co2response-terminal`) | The same, from the terminal program's own release file (`CO2-Response-Terminal-…`), and at the next start after a background download. Versions before 0.11.0 cannot update themselves: download the terminal program once more. |
+| **Install script or pip** | Checks once a day whether a newer version is out and says so; **Update** reinstalls it from GitHub with pip (about a minute) and restarts. |
+| **A copy of the repository** | The same check; **Update** runs `git pull`. |
+
+Nothing changes during a recording. The standalone builds keep the previous version beside them (`CO2-Response.exe.old`, `CO2-Response.app.old`, `CO2-Response.old/`, `co2response-terminal.old`), and if an update cannot be installed the current version simply keeps running. Turn the automatic part off in **Settings → Display & units → Updates**, or set the environment variable `CO2R_NO_UPDATE=1` for a computer that must never change (that also hides the update button and the `u` key's update). Every recording's header says which version made it. From the command line, any installation updates with:
 
 ```bash
 co2response --update
 ```
 
-(or run the install script again). From a copy of the repository, `--update` runs `git pull`. In the standalone app, `--update` downloads and installs the latest release now. **Which version am I running?** The desktop app and the browser version show it in the header bar (for example `v0.9.0`), and the terminal monitor shows it in the top-left corner. Once a board is connected, its firmware version follows (for example `FW 2.3.0`). If the firmware is older than this version of the app expects, the monitor says so and names the firmware folder to upload again. `co2response --version` prints the app's version.
+(or run the install script again). **Which version am I running?** The desktop app and the browser version show it in the header bar (for example `v0.9.0`), and the terminal monitor shows it in the top-left corner. Once a board is connected, its firmware version follows (for example `FW 2.3.0`). If the firmware is older than this version of the app expects, the monitor says so and names the firmware folder to upload again. `co2response --version` prints the app's version.
 
 The whole monitor is drawn in the terminal, so it works in the terminal panel of VS Code or any other editor:
 
@@ -114,6 +128,7 @@ The whole monitor is drawn in the terminal, so it works in the terminal panel of
 | `l` | In text mode: waveforms as a thin smooth line (the default) or a solid filled shape |
 | `p`, `←` `→`, `Home`, `End` | Only while a recorded file is replayed: play/pause, 30 s back/on, the start, the whole recording. `+` / `-` change its speed (½× to 20×). A live or simulated test cannot be paused |
 | `f`, `a`, `h`, `q` | Freeze the waveforms, arm the alarm sound, switch the expected board, quit |
+| `u` | Update: look for a newer version and, if there is one, install it and restart the monitor (not during a recording) |
 
 `co2response-tui --situation test_normal --speed 10` starts a whole simulated test straight away, and `co2response-tui --port COM3` (or `/dev/ttyACM0`, `/dev/cu.usbmodem…`) connects to the Arduino.
 
@@ -142,7 +157,7 @@ No Python needed. On the [Releases page](https://github.com/shrlak/CO2-Response/
 | **Mac** (Apple silicon and Intel: one file for both) | `CO2-Response.dmg` | Open it, drag **CO2-Response** onto **Applications**, then open it from there. The first time, right-click it and choose **Open** (the app is not signed by Apple). |
 | **Windows** | `CO2-Response.exe` | Double-click it; no installation. It takes a few seconds to start. If Windows SmartScreen warns, choose **More info**, then **Run anyway**. |
 
-The same page has the terminal monitor (`CO2-Response-Terminal-…`) and a Linux app. The `.dmg` is built on an Apple-silicon and an Intel Mac and merged into one universal app (`scripts/fuse_macos_app.py`), and every release is built and started on both kinds of Mac before it is published.
+The same page has the terminal monitor (`CO2-Response-Terminal-…`) and a Linux app. Once downloaded, each of them updates itself from inside the app (see [Updating](#in-a-terminal-any-computer) above). The `.dmg` is built on an Apple-silicon and an Intel Mac and merged into one universal app (`scripts/fuse_macos_app.py`), and every release is built and started on both kinds of Mac before it is published.
 
 ### On your computer
 

@@ -52,6 +52,11 @@ class Header(QFrame):
         self.clock.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.clock.setMinimumWidth(110)
         self.version = QLabel()  # the app's version, and the board's firmware once it has said
+        #: shown when a newer version is out (MainWindow.set_update_available): click to update
+        self.update_btn = QPushButton()
+        self.update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_btn.setVisible(False)
+        self._update_tag: str | None = None
         st = QHBoxLayout()
         st.setSpacing(8)
         st.addWidget(self.dot)
@@ -59,10 +64,21 @@ class Header(QFrame):
         lay.addWidget(self.study)
         lay.addLayout(st)
         lay.addWidget(self.version)
+        lay.addWidget(self.update_btn)
         lay.addStretch(1)
         for w in (self.rec, self.pill, self.runtime, self.clock):
             lay.addWidget(w)
         self._style_key = None
+
+    def show_update(self, tag: str | None) -> None:
+        """A newer version is out (``tag``), or None to hide the button."""
+        if tag == self._update_tag:
+            return
+        self._update_tag = tag
+        self.update_btn.setVisible(tag is not None)
+        if tag:
+            self.update_btn.setText(f"Update to {tag}")
+            self.update_btn.setToolTip(f"{tag} is out. Click to install it: the monitor closes, updates and opens again. Not during a recording.")
 
     def update_from(self, s: Snapshot) -> None:
         p = theme.current
@@ -94,6 +110,7 @@ class Header(QFrame):
             self.pill.setStyleSheet(f"font-weight:700; font-size:13px; letter-spacing:1.3px; padding:3px 10px; border-radius:11px; color:{fg}; background:{bg}; border:1px solid {border};")
             self.clock.setStyleSheet("font-size:24px; font-weight:600;")
             self.version.setStyleSheet(f"color:{p.muted};")
+            self.update_btn.setStyleSheet(f"font-weight:600; font-size:13px; padding:2px 10px; border-radius:11px; color:{p.advisory}; background:transparent; border:1px solid {p.advisory};")
         self.study.setText(f"<span style='color:{p.muted}'>Study</span> <b>{s.settings.study_code or '—'}</b>")
         if s.status == "connected":
             text = f"<b>{s.source_label}</b>"

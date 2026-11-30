@@ -25,24 +25,27 @@ def load_fonts() -> None:
 
 
 def watch_for_updates(app, engine, win) -> None:
-    """Standalone app: look for a newer release in the background (at most once a day) and
-    tell the operator what was found. It installs the next time the app starts, never now."""
+    """Look for a newer release in the background (at most once a day) and tell the operator
+    what was found: a message, and an "Update to …" button in the header. The standalone app
+    also downloads it, and installs it when it is closed or started again, never now; the
+    other installs update when the button (or Settings > Updates) is used."""
     from .. import updater
 
-    if not updater.is_frozen():
-        return
+    kind = updater.install_kind()
     if updater.enabled_by_environment() and engine.settings.auto_update:
-        updater.background.start()
+        updater.background.start(kind=kind)
 
     def drain() -> None:
         while not updater.background.messages.empty():
             msg = updater.background.messages.get()
             engine._add_log(msg)
             win.toast(msg, 9000)
+        win.set_update_available(updater.available_update(kind) if updater.enabled_by_environment() else None)
 
     timer = QTimer(app)
     timer.timeout.connect(drain)
     timer.start(3000)
+    QTimer.singleShot(0, drain)  # a version found on an earlier day shows at once
     app._update_timer = timer  # keep it alive
 
 
@@ -167,6 +170,22 @@ def run(
 
         QTimer.singleShot(int(exit_after * 1000), finish)
     code = app.exec()
+    if win.pending_update is not None:
+        return restart_with_update(win.pending_update)
     if exit_after is None:
         update_on_close(app, engine)
     return code
+
+
+def restart_with_update(job) -> int:
+    """The operator chose Update now and the window has closed: install the update and start the
+    app again with the same options (the new version, or this one if it could not install)."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from .. import updater
+    from .updates import install_update
+
+    if not install_update(job):
+        QMessageBox.warning(None, f"Update {APP_NAME}", f"{job.message}\n\nThis version starts again.")
+    cmd = updater.restart_command(job.kind, updater.launch_args)
+    return updater.restart(cmd) if cmd else 0

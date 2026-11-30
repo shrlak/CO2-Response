@@ -1,29 +1,35 @@
-"""Self-update for the standalone desktop app (the PyInstaller build).
+"""Updating CO2-Response from inside the app, for every way it can be installed.
 
-An installed standalone app cannot ``pip install``, so it updates itself from the GitHub
-Releases of this project, the same files that are offered for download:
+What an installation is (``install_kind``) decides how it updates:
 
-    Windows   CO2-Response.exe            one file
-    macOS     CO2-Response.dmg            holds CO2-Response.app (a universal app)
-    Linux     CO2-Response-Linux.tar.gz   holds the folder CO2-Response/
+    app        the standalone desktop app (PyInstaller): CO2-Response.exe, the .app in
+               CO2-Response.dmg, or the Linux folder in CO2-Response-Linux.tar.gz
+    terminal   the standalone terminal program: co2response-terminal, from
+               CO2-Response-Terminal-Windows.zip / -macOS.zip / -Linux.tar.gz
+    pip        installed with the install script or pip: pip reinstalls it from GitHub
+    git        a copy of the repository: git pull
 
-Two steps, kept apart so that an update can never change the program in the middle of
-a study:
+The two standalone builds cannot ``pip install``, so they update themselves from the
+GitHub Releases of this project, the same files that are offered for download. Two steps,
+kept apart so that an update can never change the program in the middle of a study:
 
 1. **Check and download** (in the background, while the app runs, at most once a day;
-   and every time the app is closed, see ``update_now``):
+   when the operator asks for it, Settings > Updates in the window or the u key in the
+   terminal; and, in the desktop app, every time it is closed, see ``update_now``):
    ask GitHub for the latest release; if it is newer than this version, download the
    file for this computer, check its size and SHA-256 against what GitHub lists, and keep
-   it in the app's data folder (``updates/``). Nothing about the subject or the study is
-   sent; the request is a plain GET of the release list.
+   it in the app's data folder (``updates/``, ``updates-terminal/``). Nothing about the
+   subject or the study is sent; the request is a plain GET of the release list.
 2. **Install** (when the app *starts*, before any window or recording exists, or when it
-   *closes*, after the window and any recording are gone): swap
-   the downloaded version into place, keep the previous one beside it (``.old``) so it
-   can be put back, and start the new one. If anything goes wrong the previous version
-   stays in place and runs, and the reason is kept for the next check.
+   *closes*, after the window and any recording are gone, which is also how "Update now"
+   works: the app closes, installs and starts again): swap the downloaded version into
+   place, keep the previous one beside it (``.old``) so it can be put back, and start the
+   new one. If anything goes wrong the previous version stays in place and runs, and the
+   reason is kept for the next check.
 
-The pip/source installs are not touched: they update with ``co2response --update``. The
-terminal program (``co2response-terminal``) is a separate download and is not updated here.
+The pip and git installs check the same release list (only to say a newer version is
+out); "Update now" closes the monitor, runs pip (or git pull) and starts it again, the
+same as ``co2response --update`` followed by a restart.
 
 **Not tried on a real Windows or macOS computer.** The logic is tested here (Linux) with
 fake releases, fake disk images and files swapped in a temporary folder.
@@ -44,17 +50,26 @@ import tempfile
 import threading
 import time
 import urllib.request
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol
 
-from . import __version__
+from . import APP_NAME, __version__
 from .paths import data_dir
 
 REPO = "shrlak/CO2-Response"
+REPO_URL = f"https://github.com/{REPO}"
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
-#: the release file for each kind of computer (see .github/workflows/release.yml)
+#: the release file of the desktop app for each kind of computer (see .github/workflows/release.yml)
 ASSETS = {"win32": "CO2-Response.exe", "darwin": "CO2-Response.dmg", "linux": "CO2-Response-Linux.tar.gz"}
+#: the release file of the terminal program, and the program inside it
+TERMINAL_ASSETS = {"win32": "CO2-Response-Terminal-Windows.zip", "darwin": "CO2-Response-Terminal-macOS.zip", "linux": "CO2-Response-Terminal-Linux.tar.gz"}
+TERMINAL_PROGRAM = {"win32": "co2response-terminal.exe", "darwin": "co2response-terminal", "linux": "co2response-terminal"}
+#: the installations that download a release and swap it in themselves
+SELF_INSTALLING = ("app", "terminal")
+#: what each kind of installation is called on screen
+KIND_LABEL = {"app": "standalone app", "terminal": "terminal program", "pip": "installed with pip", "git": "copy of the repository"}
 #: ask GitHub at most this often (s)
 CHECK_EVERY_S = 24 * 3600
 USER_AGENT = "CO2-Response-updater"
@@ -72,13 +87,34 @@ GetJson = Callable[[str], dict]
 OpenUrl = Callable[[str], Stream]
 
 
+#: "terminal" in the standalone terminal program (its entry script, packaging/co2response_terminal.py, sets it)
+BUILD = ""
+#: the options this run was started with (``co2response.__main__.main`` keeps them), so that
+#: an update installed from inside the app starts the new version the same way
+launch_args: list[str] = []
+
+
 def is_frozen() -> bool:
-    """True in the standalone (PyInstaller) build."""
+    """True in the standalone (PyInstaller) builds."""
     return bool(getattr(sys, "frozen", False))
 
 
-def updates_dir() -> Path:
-    return data_dir() / "updates"
+def install_kind() -> str:
+    """How this copy of CO2-Response was installed: "app", "terminal", "git" or "pip" (see the top of this file)."""
+    if is_frozen():
+        return "terminal" if BUILD == "terminal" else "app"
+    return "git" if (Path(__file__).resolve().parents[1] / ".git").exists() else "pip"
+
+
+def _plat(platform: str) -> str:
+    return "linux" if platform.startswith("linux") else platform
+
+
+def updates_dir(kind: str = "app") -> Path:
+    """Where an installation of this kind keeps its downloads and what it last found. Each
+    kind has its own, so the desktop app and the terminal program on one computer never
+    install each other's file."""
+    return data_dir() / {"app": "updates", "terminal": "updates-terminal"}.get(kind, "updates-source")
 
 
 # ------------------------------------------------------------------ versions and releases
@@ -108,12 +144,16 @@ class ReleaseInfo:
     sha256: str = ""
 
 
-def release_from_json(data: dict, platform: str = sys.platform) -> ReleaseInfo | None:
+def release_from_json(data: dict, platform: str = sys.platform, kind: str = "app") -> ReleaseInfo | None:
     """The file for ``platform`` in a GitHub release (the API's JSON); None for a draft or
-    pre-release, or one that has no file for this kind of computer."""
+    pre-release, or one that has no file for this kind of computer. For a pip or git
+    install, which builds nothing from the release, only the tag (``asset`` is empty)."""
     if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
         return None
-    want = ASSETS.get("linux" if platform.startswith("linux") else platform)
+    if kind not in SELF_INSTALLING:
+        tag = data.get("tag_name")
+        return ReleaseInfo(tag, "", "") if isinstance(tag, str) and tag else None
+    want = (TERMINAL_ASSETS if kind == "terminal" else ASSETS).get(_plat(platform))
     for a in data.get("assets") or []:
         if isinstance(a, dict) and a.get("name") == want and isinstance(a.get("browser_download_url"), str):
             digest = a.get("digest") if isinstance(a.get("digest"), str) else ""
@@ -166,16 +206,25 @@ def _write_state(folder: Path, state: dict) -> None:
         pass  # the update then simply runs again at the next check
 
 
-def read_state(folder: Path | None = None) -> dict:
-    """What the updater last did: ``last_check``, ``staged``, ``last_update``, ``last_error``."""
-    return _read_state(folder or updates_dir())
+def read_state(folder: Path | None = None, kind: str = "app") -> dict:
+    """What the updater last did: ``last_check``, ``latest``, ``staged``, ``last_update``, ``last_error``."""
+    return _read_state(folder or updates_dir(kind))
 
 
-def staged_update(folder: Path | None = None) -> dict | None:
+def staged_update(folder: Path | None = None, kind: str = "app") -> dict | None:
     """The downloaded update waiting to be installed ({tag, file, sha256}), if its file is there."""
-    folder = folder or updates_dir()
+    folder = folder or updates_dir(kind)
     s = _read_state(folder).get("staged")
     return s if isinstance(s, dict) and Path(str(s.get("file", ""))).is_file() else None
+
+
+def available_update(kind: str = "app", current: str = __version__, folder: Path | None = None) -> str | None:
+    """The tag of a newer version that the last check found (or downloaded), or None.
+    Reads only what is on disk: it never asks GitHub."""
+    state = _read_state(folder or updates_dir(kind))
+    staged = staged_update(folder, kind)
+    found = [t for t in (state.get("latest"), (staged or {}).get("tag")) if isinstance(t, str) and is_newer(t, current)]
+    return max(found, key=lambda t: parse_version(t) or ()) if found else None
 
 
 # ------------------------------------------------------------------ check and download
@@ -213,6 +262,7 @@ def download(info: ReleaseInfo, dest: Path, open_url: OpenUrl = default_open_url
 def check_and_stage(
     current: str = __version__,
     *,
+    kind: str = "app",
     folder: Path | None = None,
     force: bool = False,
     platform: str = sys.platform,
@@ -221,11 +271,12 @@ def check_and_stage(
     now: Callable[[], float] = time.time,
     progress: Callable[[int, int], None] | None = None,
 ) -> str:
-    """Look for a newer release and, if there is one, download it ready to install.
+    """Look for a newer release and, if there is one, download it ready to install (the
+    standalone builds; a pip or git install only notes that it is there).
 
     Returns one line saying what happened (never raises: no internet is an ordinary
     outcome in a lab). Asks GitHub at most once a day unless ``force``."""
-    folder = folder or updates_dir()
+    folder = folder or updates_dir(kind)
     state = _read_state(folder)
     staged = staged_update(folder)
     if staged and not is_newer(str(staged.get("tag", "")), current):
@@ -235,7 +286,7 @@ def check_and_stage(
     if not force and now() - float(state.get("last_check") or 0) < CHECK_EVERY_S:
         return f"Update {staged['tag']} is downloaded and installs the next time the app starts." if staged else ""
     try:
-        info = release_from_json(get_json(API_LATEST), platform)
+        info = release_from_json(get_json(API_LATEST), platform, kind)
     except Exception as e:  # noqa: BLE001  (offline, rate limited, bad JSON: all just "could not check")
         state["last_error"] = f"Could not check for updates: {e}"
         _write_state(folder, state)
@@ -243,8 +294,13 @@ def check_and_stage(
     state["last_check"] = now()
     state.pop("last_error", None)
     if info is None or not is_newer(info.tag, current):
+        state.pop("latest", None)
         _write_state(folder, state)
-        return f"CO2-Response {current} is up to date." if force else ""
+        return f"{APP_NAME} {current} is up to date." if force else ""
+    state["latest"] = info.tag
+    if kind not in SELF_INSTALLING:
+        _write_state(folder, state)
+        return f"{APP_NAME} {info.tag} is available (this is {current})."
     if staged and staged.get("tag") == info.tag:
         _write_state(folder, state)
         return f"Update {info.tag} is downloaded and installs the next time the app starts."
@@ -265,10 +321,11 @@ def check_and_stage(
 # ------------------------------------------------------------------ install
 
 
-def install_target(platform: str = sys.platform, executable: str | None = None) -> Path | None:
-    """What gets replaced: the .exe (Windows), the .app (macOS) or the app's folder (Linux)."""
+def install_target(platform: str = sys.platform, executable: str | None = None, kind: str = "app") -> Path | None:
+    """What gets replaced: the .exe (Windows), the .app (macOS) or the app's folder (Linux);
+    for the terminal program, its one file on every system."""
     exe = Path(executable or sys.executable)
-    if platform == "win32":
+    if platform == "win32" or kind == "terminal":
         return exe
     if platform == "darwin":
         app = exe.parents[2] if len(exe.parents) > 2 else None
@@ -276,9 +333,9 @@ def install_target(platform: str = sys.platform, executable: str | None = None) 
     return exe.parent
 
 
-def launch_path(target: Path, platform: str = sys.platform) -> Path:
+def launch_path(target: Path, platform: str = sys.platform, kind: str = "app") -> Path:
     """The program to start inside ``target``."""
-    if platform == "win32":
+    if platform == "win32" or kind == "terminal":
         return target
     if platform == "darwin":
         return target / "Contents" / "MacOS" / "CO2-Response"
@@ -366,6 +423,44 @@ def _install_linux(target: Path, staged: Path) -> Path:
     return _swap_in(target, final)
 
 
+def _extract_program(archive: Path, program: str, dest: Path) -> None:
+    """Copy the terminal program out of its release file (a .zip, or a .tar.gz on Linux) to
+    ``dest``. Only a plain file with that name is taken; anything else in the archive (the
+    resource-fork copies macOS adds under __MACOSX/) is left alone."""
+    if zipfile.is_zipfile(archive):
+        with zipfile.ZipFile(archive) as z:
+            for info in z.infolist():
+                parts = info.filename.replace("\\", "/").split("/")
+                if parts[-1] == program and "__MACOSX" not in parts and not info.is_dir():
+                    with z.open(info) as src, open(dest, "wb") as out:
+                        shutil.copyfileobj(src, out)
+                    return
+    else:
+        with tarfile.open(archive, "r:gz") as tar:
+            for m in tar.getmembers():
+                if m.isfile() and Path(m.name).name == program:
+                    src = tar.extractfile(m)
+                    if src is not None:
+                        with src, open(dest, "wb") as out:
+                            shutil.copyfileobj(src, out)
+                        return
+    raise UpdateError(f"The update file does not hold the terminal program ({program}).")
+
+
+def _install_terminal(target: Path, staged: Path, platform: str) -> Path:
+    new = target.with_name(target.name + ".new")
+    _remove(new)
+    try:
+        _extract_program(staged, TERMINAL_PROGRAM.get(_plat(platform), "co2response-terminal"), new)
+        if new.stat().st_size == 0:
+            raise UpdateError("The terminal program in the update file is empty.")
+        new.chmod(new.stat().st_mode | 0o755)
+    except BaseException:
+        _remove(new)
+        raise
+    return _swap_in(target, new)
+
+
 def _install_mac(target: Path, staged: Path, run: Callable = subprocess.run) -> Path:
     mount = Path(tempfile.mkdtemp(prefix="co2r-update-"))
     new = target.with_name(target.name + ".new")
@@ -390,6 +485,7 @@ def _install_mac(target: Path, staged: Path, run: Callable = subprocess.run) -> 
 
 def install_staged(
     *,
+    kind: str = "app",
     folder: Path | None = None,
     platform: str = sys.platform,
     executable: str | None = None,
@@ -399,28 +495,31 @@ def install_staged(
     """Install the downloaded update, if there is one and it is newer. Returns its tag, or
     None when nothing was installed (nothing staged, or it failed: the previous version is
     untouched and the reason is kept in the state file). Never raises."""
-    folder = folder or updates_dir()
+    folder = folder or updates_dir(kind)
     staged = staged_update(folder)
     if staged is None or not is_newer(str(staged.get("tag", "")), current):
         return None
-    target = install_target(platform, executable)
+    target = install_target(platform, executable, kind)
     state = _read_state(folder)
     try:
         if target is None or not target.exists():
             raise UpdateError("Could not tell where this app is installed.")
         path = Path(str(staged["file"]))
-        if platform == "win32":
+        if kind == "terminal":
+            backup = _install_terminal(target, path, platform)
+        elif platform == "win32":
             backup = _install_windows(target, path)
         elif platform == "darwin":
             backup = _install_mac(target, path, run)
         else:
             backup = _install_linux(target, path)
-    except (UpdateError, OSError, tarfile.TarError, shutil.Error) as e:
+    except (UpdateError, OSError, tarfile.TarError, zipfile.BadZipFile, shutil.Error) as e:
         state["last_error"] = f"Update {staged.get('tag')} could not be installed ({e}); {current} stays."
         _write_state(folder, state)
         return None
     Path(str(staged["file"])).unlink(missing_ok=True)
     state.pop("staged", None)
+    state.pop("latest", None)
     state.pop("last_error", None)
     state["last_update"] = {"from": current, "to": staged["tag"], "at": time.time(), "backup": str(backup)}
     _write_state(folder, state)
@@ -430,6 +529,7 @@ def install_staged(
 def update_now(
     current: str = __version__,
     *,
+    kind: str = "app",
     folder: Path | None = None,
     platform: str = sys.platform,
     executable: str | None = None,
@@ -445,27 +545,77 @@ def update_now(
     (empty when it was up to date); never raises, and an update that fails leaves this
     version in place. ``installing()`` is called just before files are swapped: from then
     on the caller must let it finish."""
-    folder = folder or updates_dir()
-    msg = check_and_stage(current, folder=folder, force=True, platform=platform, get_json=get_json, open_url=open_url, progress=progress)
+    folder = folder or updates_dir(kind)
+    msg = check_and_stage(current, kind=kind, folder=folder, force=True, platform=platform, get_json=get_json, open_url=open_url, progress=progress)
     if installing is not None and staged_update(folder) is not None:
         installing()
-    tag = install_staged(folder=folder, platform=platform, executable=executable, current=current, run=run)
+    tag = install_staged(kind=kind, folder=folder, platform=platform, executable=executable, current=current, run=run)
     if tag:
-        return f"Updated to {tag}. It runs the next time CO2-Response starts; the previous version is kept beside it (.old)."
+        return f"Updated to {tag}. It runs the next time {APP_NAME} starts; the previous version is kept beside it (.old)."
     err = _read_state(folder).get("last_error")
     if err:
         return str(err)
     return "" if msg.endswith("is up to date.") else msg
 
 
-def relaunch(target: Path, args: list[str], platform: str = sys.platform) -> int:
-    """Start the app that was just installed with the same arguments, and end this one."""
-    exe = str(launch_path(target, platform))
+def update_source(kind: str, *, run: Callable[[list[str]], int] = subprocess.call, say: Callable[[str], None] = print) -> tuple[int, str]:
+    """A pip or git install: bring it up to the latest version. A copy of the repository is
+    ``git pull``ed; a pip install (or the install script's) is reinstalled from GitHub, with
+    the desktop window if it is installed now. ``run`` runs one command and returns its exit
+    code; ``say`` is told what is happening. Returns (exit code, one line saying what happened)."""
+    root = Path(__file__).resolve().parents[1]
+    if kind == "git":
+        say(f"Updating the copy of the repository in {root} (git pull) …")
+        code = run(["git", "-C", str(root), "pull", "--ff-only"])
+        return (code, "Updated (git pull). If the requirements changed, run:  pip install -r requirements.txt") if code == 0 else (code, "git pull did not finish.")
+    try:
+        import PySide6  # noqa: F401
+
+        extra = "[desktop]"
+    except ImportError:
+        extra = ""
+    spec = f"co2response{extra} @ git+{REPO_URL}"
+    say(f"Updating {APP_NAME} {__version__} from GitHub …")
+    # quiet: pip says nothing unless something goes wrong
+    pip = [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--upgrade"]
+    # the package itself always (same version number or not), then whatever it now needs
+    code = run([*pip, "--force-reinstall", "--no-deps", spec])
+    if code == 0:
+        code = run([*pip, spec])
+    if code != 0:
+        return code, "The update did not finish (pip failed)."
+    try:
+        new = subprocess.run([sys.executable, "-c", "import co2response; print(co2response.__version__)"], capture_output=True, text=True, timeout=60).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        new = ""
+    return 0, f"Updated: {APP_NAME} {new}." if new else "Updated."
+
+
+def restart_command(kind: str, args: list[str], *, platform: str = sys.platform, executable: str | None = None) -> list[str] | None:
+    """The command that starts this installation again with ``args``: the program that was
+    just installed for the standalone builds, Python for a pip or git install."""
+    if kind in SELF_INSTALLING:
+        target = install_target(platform, executable, kind)
+        return [str(launch_path(target, platform, kind)), *args] if target is not None else None
+    return [executable or sys.executable, "-m", "co2response", *args]
+
+
+def restart(cmd: list[str], platform: str = sys.platform, console: bool = False) -> int:
+    """Start ``cmd`` in place of this program. On Windows a program cannot be replaced while
+    it runs: a window app starts the new one and ends; a terminal app (``console``) runs it
+    in the same terminal and waits for it, so the two never share the keyboard."""
     if platform == "win32":
-        subprocess.Popen([exe, *args])  # noqa: S603
+        if console:
+            return subprocess.call(cmd)  # noqa: S603
+        subprocess.Popen(cmd)  # noqa: S603
         return 0
-    os.execv(exe, [exe, *args])  # does not return
+    os.execv(cmd[0], cmd)  # does not return
     return 0
+
+
+def relaunch(target: Path, args: list[str], platform: str = sys.platform, kind: str = "app") -> int:
+    """Start the app that was just installed with the same arguments, and end this one."""
+    return restart([str(launch_path(target, platform, kind)), *args], platform, console=kind == "terminal" or "--tui" in args)
 
 
 # ------------------------------------------------------------------ in the running app
@@ -499,3 +649,93 @@ class BackgroundUpdater:
 
 
 background = BackgroundUpdater()
+
+
+class UpdateJob:
+    """The "Update now" of the app, in two halves around closing it.
+
+    ``prepare`` (on a background thread, while the monitor still runs): ask GitHub for the
+    latest release and, for the standalone builds, download and check it. Nothing changes
+    on disk but the download. ``install`` (after the monitor has closed, so never during a
+    recording): swap the download into place, or run pip / git pull. Then ``restart_command``
+    starts the new version with the same options. Both halves never raise: what happened is
+    in ``message``, and ``ready`` / ``installed`` say how far it got.
+
+    ``done`` and ``total`` follow the download for a progress bar; ``cancel()`` stops it
+    before anything is installed."""
+
+    def __init__(self, kind: str | None = None, current: str = __version__, **kwargs) -> None:
+        self.kind = kind or install_kind()
+        self.current = current
+        self.kwargs = kwargs  # folder, platform, executable, get_json, open_url, run (tests)
+        self.tag: str | None = None
+        self.message = ""
+        self.ready = False
+        self.installed = False
+        self.done = 0
+        self.total = 0
+        self._cancel = False
+
+    def cancel(self) -> None:
+        self._cancel = True
+
+    def _progress(self, done: int, total: int) -> None:
+        self.done, self.total = done, total
+        if self._cancel:
+            raise UpdateError("cancelled")
+
+    def prepare(self) -> bool:
+        """Find (and download) the newer version. True when there is one ready to install."""
+        k = {key: v for key, v in self.kwargs.items() if key in ("folder", "platform", "get_json", "open_url")}
+        self.message = check_and_stage(self.current, kind=self.kind, force=True, progress=self._progress, **k)
+        folder = self.kwargs.get("folder")
+        if self.kind in SELF_INSTALLING:
+            staged = staged_update(folder, self.kind)
+            self.tag = str(staged["tag"]) if staged and is_newer(str(staged.get("tag", "")), self.current) else None
+        else:  # pip or git: only when GitHub answered now (installing needs it too)
+            self.tag = None if read_state(folder, self.kind).get("last_error") else available_update(self.kind, self.current, folder)
+        self.ready = self.tag is not None
+        return self.ready
+
+    def install(self, say: Callable[[str], None] | None = None) -> bool:
+        """Put the new version in place (call only once the monitor has closed)."""
+        say = say or (lambda _m: None)
+        if self.kind in SELF_INSTALLING:
+            k = {key: v for key, v in self.kwargs.items() if key in ("folder", "platform", "executable", "run")}
+            tag = install_staged(kind=self.kind, current=self.current, **k)
+            self.installed = tag is not None
+            self.message = (
+                f"Updated to {tag}; the previous version is kept beside it (.old)."
+                if tag
+                else str(read_state(self.kwargs.get("folder"), self.kind).get("last_error") or "The update could not be installed.")
+            )
+            return self.installed
+        lines: list[str] = []
+        runner = self.kwargs.get("run") or _quiet_runner(lines)
+        code, msg = update_source(self.kind, run=runner, say=say)
+        self.installed = code == 0
+        if self.installed:
+            state = read_state(self.kwargs.get("folder"), self.kind)
+            state.pop("latest", None)
+            _write_state(self.kwargs.get("folder") or updates_dir(self.kind), state)
+        self.message = msg if self.installed or not lines else f"{msg} {lines[-1]}"
+        return self.installed
+
+
+def _quiet_runner(lines: list[str]) -> Callable[[list[str]], int]:
+    """Runs a command with its output kept (for the window, which has no terminal); the last
+    line of an error is added to ``lines``."""
+
+    def run(cmd: list[str]) -> int:
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=900)  # noqa: S603
+        except (OSError, subprocess.SubprocessError) as e:
+            lines.append(str(e))
+            return 1
+        if p.returncode != 0:
+            tail = [ln for ln in (p.stderr or p.stdout or "").splitlines() if ln.strip()]
+            if tail:
+                lines.append(tail[-1].strip())
+        return p.returncode
+
+    return run

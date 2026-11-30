@@ -186,6 +186,7 @@ jobs:
           hdiutil create -volname "CO2-Response" -srcfolder dmg -ov -format UDZO out/CO2-Response.dmg
           hdiutil verify out/CO2-Response.dmg
           ditto -c -k out/co2response-terminal out/CO2-Response-Terminal-macOS.zip
+          unzip -Z1 out/CO2-Response-Terminal-macOS.zip | grep -v '^__MACOSX/' | grep -qx 'co2response-terminal'  # where its updater looks
           rm out/co2response-terminal
           ls -l out
       - uses: actions/upload-artifact@v6
@@ -232,6 +233,13 @@ jobs:
           pattern: release-*
           path: apps
           merge-multiple: true
+      # the terminal program updates itself from these files: each must hold the program
+      # under the name its updater looks for (co2response/updater.py, TERMINAL_PROGRAM)
+      - name: The terminal program is where its updater looks for it
+        run: |
+          unzip -Z1 apps/CO2-Response-Terminal-Windows.zip | grep -qx 'co2response-terminal.exe'
+          unzip -Z1 apps/CO2-Response-Terminal-macOS.zip | grep -v '^__MACOSX/' | grep -qx 'co2response-terminal'
+          tar -tzf apps/CO2-Response-Terminal-Linux.tar.gz | grep -qx 'co2response-terminal'
       - name: Create the release with the downloads
         env:
           GH_TOKEN: ${{ github.token }}
