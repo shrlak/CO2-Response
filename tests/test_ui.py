@@ -5,6 +5,7 @@ acknowledge alarms, calibrate, record, import, review, run the hardware check.
 """
 
 import dataclasses
+import sys
 
 import pytest
 
@@ -709,3 +710,92 @@ def test_a_typed_alarm_limit_is_in_effect_without_pressing_enter(win, qtbot):
     assert box.text() == "15"
     qtbot.keyClick(box, Qt.Key.Key_Return)
     assert e.settings.alarms.high_mm_hg == 15
+
+
+# ------------------------------------------------------------------ updating from inside the app
+
+
+def test_a_newer_version_shows_an_update_button_and_settings_says_so(win):
+    from co2response import __version__
+
+    assert not win.header.update_btn.isVisibleTo(win)
+    win.set_update_available("v99.0.0")
+    assert win.header.update_btn.isVisibleTo(win) and win.header.update_btn.text() == "Update to v99.0.0"
+    win.open_settings("display")
+    win._tick()
+    page = win.settings_screen.pages["display"]
+    assert f"This is CO2-Response {__version__} (copy of the repository). Version v99.0.0 is out." == page.update_status.text()
+    assert page.update_button.text() == "Update to v99.0.0…" and page.update_button.isEnabled()
+    win.set_update_available(None)
+    win._tick()
+    assert not win.header.update_btn.isVisibleTo(win) and page.update_button.text() == "Check for updates…"
+    assert "is out" not in page.update_status.text()
+
+
+def test_update_now_never_during_a_recording_and_restarts_after_closing(win, monkeypatch):
+    from co2response.ui import updates
+
+    asked = []
+    monkeypatch.setattr(updates, "prepare_update", lambda parent=None: asked.append(1) or "the job")
+    win.engine.connect("simulator")
+    win.toggle_recording()
+    win.update_now()
+    assert asked == [] and "never updates during a recording" in win.toaster.text.text()
+    win.open_settings("display")
+    win._tick()
+    assert not win.settings_screen.pages["display"].update_button.isEnabled()
+    win.toggle_recording()
+    win.update_now()
+    assert asked == [1] and win.pending_update == "the job" and not win.isVisible()  # closed: ui.app.run installs it and starts again
+
+
+def test_update_now_asks_first_and_says_when_it_is_up_to_date(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from co2response.ui import updates
+
+    class Job:
+        kind, tag, total, done, ready, message = "app", None, 0, 0, False, "CO2-Response 0.1 is up to date."
+
+        def __init__(self, ready):
+            self.ready = ready
+            self.tag = "v9.0.0" if ready else None
+
+        def prepare(self):
+            return self.ready
+
+        def cancel(self):
+            pass
+
+    told = []
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, title, text: told.append(text))
+    assert updates.prepare_update(None, Job(False)) is None and told == ["CO2-Response 0.1 is up to date."]
+    questions = []
+    job = Job(True)
+    assert updates.prepare_update(None, job, ask=lambda title, text: questions.append(text) or True) is job
+    assert "v9.0.0 is downloaded" in questions[0] and "restart now?" in questions[0]
+    told.clear()
+    assert updates.prepare_update(None, job, ask=lambda title, text: False) is None
+    assert "installs the next time" in told[0]  # standalone: it stays downloaded for the next close or start
+
+
+def test_after_closing_the_update_is_installed_and_the_app_started_again(qtbot, monkeypatch):
+    from types import SimpleNamespace
+
+    from co2response import updater
+    from co2response.ui import app as ui_app
+    from co2response.ui import updates
+
+    job = SimpleNamespace(kind="pip", tag="v9.0.0", installed=False, message="")
+
+    def install():
+        job.installed, job.message = True, "Updated: CO2-Response 9.0.0."
+
+    job.install = install
+    started = []
+    monkeypatch.setattr(updater, "launch_args", ["--sim"])
+    monkeypatch.setattr(updater, "restart", lambda cmd, platform=None, console=False: started.append(cmd) or 0)
+    assert updates.install_update(job) and job.installed
+    job.installed = False
+    assert ui_app.restart_with_update(job) == 0
+    assert started == [[sys.executable, "-m", "co2response", "--sim"]]

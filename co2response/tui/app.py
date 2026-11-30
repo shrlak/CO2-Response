@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -216,6 +217,11 @@ class StatusBar(Static):
         if s.test.phase == "rebreathing":
             t.append(f" · REBREATHING TEST {mss(s.test.elapsed_sec)}", "bold #ff9f0a")
         t.append("   " + time.strftime("%H:%M:%S"), "bold")
+        job = getattr(self.app, "update_job", None)
+        if job is not None:
+            t.append(f"   Downloading the update {100 * job.done // max(1, job.total)} %" if job.total else "   Checking for updates …", "bold #33d1f5")
+        elif getattr(self.app, "update_tag", None):
+            t.append(f"   {self.app.update_tag} is out: u to update", "bold #33d1f5")
         self.update(t)
 
 
@@ -561,6 +567,7 @@ class MonitorApp(App):
         Binding("a", "arm_audio", "Audio", show=False),
         Binding("h", "hardware", "Board", show=False),
         Binding("k", "capnostream", "Capnostream"),
+        Binding("u", "update", "Update"),
         Binding("q", "quit", "Quit"),
     ]
 
@@ -574,8 +581,17 @@ class MonitorApp(App):
         exit_after: float | None = None,
         graphics: bool = False,
         resume: str | None = None,
+        check_updates: bool = False,
     ) -> None:
         super().__init__()
+        #: look for a newer version in the background (``run`` turns it on; tests leave it off)
+        self.check_updates = check_updates
+        #: a newer version the last check found, shown in the status bar
+        self.update_tag: str | None = None
+        #: the u key's update while it checks and downloads
+        self.update_job: Any = None
+        #: set when the operator chose to install it: ``run`` installs it once the display has closed
+        self.pending_update: Any = None
         #: a saved session to put back on the monitor and keep recording (--resume)
         self.resume = resume
         #: draw the waveforms, numbers and graphs as pictures, like the browser page
@@ -669,6 +685,27 @@ class MonitorApp(App):
             self.call_after_refresh(self.action_connect)
         if self.exit_after is not None:
             self.set_timer(self.exit_after, self._finish_check)
+        if self.check_updates:
+            self._watch_for_updates()
+
+    def _watch_for_updates(self) -> None:
+        """Once a day, ask GitHub whether a newer version is out (the standalone terminal
+        program also downloads it, to install at its next start) and say so in the status bar."""
+        from .. import updater
+
+        kind = updater.install_kind()
+        if not updater.enabled_by_environment():
+            return
+        if self.engine.settings.auto_update:
+            updater.background.start(kind=kind)
+
+        def drain() -> None:
+            while not updater.background.messages.empty():
+                self.notify(updater.background.messages.get(), timeout=8)
+            self.update_tag = updater.available_update(kind)
+
+        drain()
+        self.set_interval(3, drain)
 
     def _finish_check(self) -> None:
         n = self.engine.snapshot().numbers
@@ -969,6 +1006,54 @@ class MonitorApp(App):
                 msg += f"\nReport: {pdf}"
         self.notify(msg, timeout=10)
 
+    def action_update(self) -> None:
+        """u: look for a newer version now and offer to install it, then restart the monitor."""
+        from .. import updater
+
+        if self.engine.recorder.active:
+            self.notify("Stop the recording first (c): the monitor never updates during a recording.", severity="warning", timeout=6)
+            return
+        if not updater.enabled_by_environment():
+            self.notify("Updates are turned off on this computer (CO2R_NO_UPDATE).", timeout=6)
+            return
+        if self.update_job is not None:
+            return  # already checking
+        job = self.update_job = updater.UpdateJob()
+
+        def work() -> None:
+            job.prepare()
+            self.call_from_thread(self._update_found, job)
+
+        threading.Thread(target=work, name="update check", daemon=True).start()
+
+    def _update_found(self, job) -> None:
+        from .. import updater
+
+        self.update_job = None
+        if not job.ready:
+            self.notify(job.message or f"{APP_NAME} {__version__} is up to date.", timeout=6)
+            return
+        self.update_tag = job.tag
+        standalone = job.kind in updater.SELF_INSTALLING
+        how = {
+            True: "The monitor closes, installs it (the previous version is kept beside it as .old) and starts again.",
+            False: "The monitor closes, installs it from GitHub (pip, or git pull for a copy of the repository) and starts again.",
+        }[standalone]
+        note = f"{APP_NAME} {job.tag} {'is downloaded' if standalone else 'is out'} (this is {__version__}). {how}"
+
+        def chosen(key: str | None) -> None:
+            if key != "install":
+                if standalone:
+                    self.notify(f"{job.tag} installs the next time the monitor starts.", timeout=6)
+                return
+            if self.engine.recorder.active:
+                self.notify("A recording is on: stop it first (c), then press u again.", severity="warning", timeout=6)
+                return
+            self.pending_update = job
+            self.exit()
+
+        self.push_screen(Picker(f"Update {APP_NAME}", [("install", f"Install {job.tag} and restart the monitor"), ("later", "Not now")], note), chosen)
+
     def on_unmount(self) -> None:
         self.engine.shutdown()
 
@@ -1024,11 +1109,28 @@ def run(
     resume: str | None = None,
 ) -> int:
     proto = detect_graphics(graphics)
-    app = MonitorApp(sim=sim, port=port, replay=replay, situation=situation, speed=speed, exit_after=exit_after, graphics=proto is not None, resume=resume)
+    app = MonitorApp(
+        sim=sim, port=port, replay=replay, situation=situation, speed=speed, exit_after=exit_after, graphics=proto is not None, resume=resume, check_updates=exit_after is None
+    )
     app.run()
     if app._last_print:
         print(app._last_print)
+    if app.pending_update is not None:
+        return install_and_restart(app.pending_update)
     return 0
+
+
+def install_and_restart(job) -> int:
+    """After the u key's "Install and restart", once the full-screen display has closed:
+    install the update, then start the monitor again in this terminal with the same options
+    (the new version, or this one if it could not install)."""
+    from .. import updater
+
+    print(f"Installing {APP_NAME} {job.tag} …", flush=True)
+    ok = job.install(say=lambda m: print(m, flush=True))
+    print(job.message if ok else f"{job.message} This version starts again.", flush=True)
+    cmd = updater.restart_command(job.kind, updater.launch_args)
+    return updater.restart(cmd, console=True) if cmd else (0 if ok else 1)
 
 
 def main(argv: list[str] | None = None) -> int:

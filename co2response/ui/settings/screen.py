@@ -71,7 +71,7 @@ class SettingsScreen(QWidget):
             "connection": ConnectionPage(engine, window),
             "calibration": CalibrationPage(engine, window),
             "alarms": AlarmsPage(engine, window),
-            "display": DisplayPage(engine),
+            "display": DisplayPage(engine, window),
             "data": DataPage(engine, window),
             "diagnostics": DiagnosticsPage(engine, window),
         }

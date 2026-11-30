@@ -326,7 +326,7 @@ def test_download_checks_what_it_got(tmp_path):
 def test_the_background_check_reports_through_a_queue(tmp_path, monkeypatch):
     payload = b"x"
     net = Net(release(payload=payload), payload)
-    monkeypatch.setattr(updater, "updates_dir", lambda: tmp_path)
+    monkeypatch.setattr(updater, "updates_dir", lambda kind="app": tmp_path)
     bg = updater.BackgroundUpdater()
     assert bg.start(platform="linux", get_json=net.get_json, open_url=net.open_url, current="0.7.0")
     bg._thread.join(10)
@@ -355,7 +355,7 @@ def test_start_up_installs_and_relaunches_only_when_allowed(tmp_path, monkeypatc
     exe = tmp_path / "CO2-Response.exe"
     exe.write_bytes(b"old")
     monkeypatch.setattr(updater, "install_target", lambda *a, **k: exe)
-    monkeypatch.setattr(updater, "relaunch", lambda target, args, platform=None: 42 if args == ["--sim"] else -1)
+    monkeypatch.setattr(updater, "relaunch", lambda target, args, platform=None, kind="app": 42 if args == ["--sim"] else -1)
     installed = []
     monkeypatch.setattr(updater, "install_staged", lambda **k: installed.append(1) or "v0.8.0")
     assert m.apply_pending_update(["--sim"]) == 42 and installed == [1]  # installed, and the new version is started with the same arguments
@@ -380,13 +380,13 @@ def test_update_in_the_standalone_app_downloads_and_installs_now(tmp_path, monke
 
     monkeypatch.setattr(updater, "is_frozen", lambda: True)
     monkeypatch.setattr(updater, "check_and_stage", lambda **k: "Update v0.8.0 is downloaded.")
-    monkeypatch.setattr(updater, "staged_update", lambda folder=None: {"tag": "v0.8.0"})
+    monkeypatch.setattr(updater, "staged_update", lambda folder=None, kind="app": {"tag": "v0.8.0"})
     monkeypatch.setattr(updater, "install_staged", lambda **k: "v0.8.0")
     assert m.update() == 0
     out = capsys.readouterr().out
     assert "Updated to v0.8.0" in out and ".old" in out
     monkeypatch.setattr(updater, "install_staged", lambda **k: None)
-    monkeypatch.setattr(updater, "read_state", lambda folder=None: {"last_error": "boom"})
+    monkeypatch.setattr(updater, "read_state", lambda folder=None, kind="app": {"last_error": "boom"})
     assert m.update() == 1 and "boom" in capsys.readouterr().err
 
 
@@ -467,3 +467,167 @@ def test_the_window_at_close_runs_the_update_and_says_what_happened(monkeypatch,
     engine.settings.auto_update = True
     monkeypatch.setenv("CO2R_NO_UPDATE", "1")
     assert update_on_close(app, engine) == ""
+
+
+# ------------------------------------------------------------------ every kind of installation
+
+
+def zipped(files: dict[str, bytes]) -> bytes:
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_what_kind_of_installation_this_is(monkeypatch):
+    assert updater.install_kind() == "git"  # the tests run from a copy of the repository
+    monkeypatch.setattr(updater, "is_frozen", lambda: True)
+    assert updater.install_kind() == "app"
+    monkeypatch.setattr(updater, "BUILD", "terminal")  # set by packaging/co2response_terminal.py
+    assert updater.install_kind() == "terminal"
+    entry = (Path(__file__).resolve().parents[1] / "packaging" / "co2response_terminal.py").read_text(encoding="utf-8")
+    assert 'updater.BUILD = "terminal"' in entry
+
+
+def test_each_kind_keeps_its_own_downloads(tmp_path, monkeypatch):
+    monkeypatch.setenv("CO2R_HOME", str(tmp_path))
+    dirs = {k: updater.updates_dir(k) for k in ("app", "terminal", "pip", "git")}
+    assert dirs["app"] == tmp_path / "updates"  # where the apps already installed keep theirs
+    assert dirs["app"] != dirs["terminal"] and dirs["pip"] == dirs["git"] != dirs["app"]
+
+
+def test_the_terminal_program_takes_its_own_release_file():
+    for plat, name in updater.TERMINAL_ASSETS.items():
+        info = updater.release_from_json(release(asset=name), plat, kind="terminal")
+        assert info and info.asset == name
+        assert updater.release_from_json(release(asset=updater.ASSETS[plat]), plat, kind="terminal") is None  # never the desktop app
+    assert updater.release_from_json(release(asset="CO2-Response-Terminal-Linux.tar.gz"), "linux", kind="app") is None
+
+
+@pytest.mark.parametrize(
+    "plat, asset, payload",
+    [
+        ("linux", "CO2-Response-Terminal-Linux.tar.gz", tarball({"co2response-terminal": b"new"})),
+        ("win32", "CO2-Response-Terminal-Windows.zip", zipped({"co2response-terminal.exe": b"new"})),
+        # ditto on the Mac adds resource-fork copies under __MACOSX/: they are not the program
+        ("darwin", "CO2-Response-Terminal-macOS.zip", zipped({"__MACOSX/._co2response-terminal": b"fork", "co2response-terminal": b"new"})),
+    ],
+)
+def test_the_terminal_program_updates_itself(tmp_path, plat, asset, payload):
+    exe = tmp_path / "bin" / ("co2response-terminal.exe" if plat == "win32" else "co2response-terminal")
+    exe.parent.mkdir()
+    exe.write_bytes(b"old")
+    net = Net(release(asset=asset, payload=payload), payload)
+    msg = updater.update_now("0.7.0", kind="terminal", folder=tmp_path / "updates-terminal", platform=plat, executable=str(exe), get_json=net.get_json, open_url=net.open_url)
+    assert msg.startswith("Updated to v0.8.0"), msg
+    assert exe.read_bytes() == b"new" and (exe.parent / (exe.name + ".old")).read_bytes() == b"old"
+    assert os.access(exe, os.X_OK) or plat == "win32"
+    assert sorted(p.name for p in exe.parent.iterdir()) == sorted([exe.name, exe.name + ".old"])  # nothing else left behind
+    assert updater.restart_command("terminal", ["--tui", "--sim"], platform=plat, executable=str(exe)) == [str(exe), "--tui", "--sim"]
+
+
+def test_a_terminal_update_without_the_program_changes_nothing(tmp_path):
+    exe = tmp_path / "co2response-terminal"
+    exe.write_bytes(b"old")
+    payload = tarball({"README.txt": b"not the program"})
+    net = Net(release(asset="CO2-Response-Terminal-Linux.tar.gz", payload=payload), payload)
+    msg = updater.update_now("0.7.0", kind="terminal", folder=tmp_path / "u", platform="linux", executable=str(exe), get_json=net.get_json, open_url=net.open_url)
+    assert "does not hold the terminal program" in msg and exe.read_bytes() == b"old"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["co2response-terminal", "u"]
+
+
+def test_a_pip_or_git_install_only_notes_a_newer_version(tmp_path):
+    folder = tmp_path / "updates-source"
+    net = Net(release(tag="v0.9.0"))
+    msg = updater.check_and_stage("0.8.0", kind="pip", folder=folder, force=True, get_json=net.get_json, open_url=net.open_url)
+    assert msg == "CO2-Response v0.9.0 is available (this is 0.8.0)."
+    assert net.calls == [updater.API_LATEST]  # nothing downloaded
+    assert updater.available_update("pip", "0.8.0", folder) == "v0.9.0"
+    assert updater.available_update("pip", "0.9.0", folder) is None  # once it is installed, no longer "newer"
+    off = Net(OSError("no network"))
+    job = updater.UpdateJob("pip", "0.8.0", folder=folder, get_json=off.get_json, open_url=off.open_url)
+    assert not job.prepare() and "Could not check" in job.message  # offline: pip could not install it either
+    up = Net(release(tag="v0.8.0"))
+    updater.check_and_stage("0.8.0", kind="pip", folder=folder, force=True, get_json=up.get_json, open_url=up.open_url)
+    assert updater.available_update("pip", "0.8.0", folder) is None
+
+
+def test_update_now_from_inside_the_app_checks_downloads_then_installs(tmp_path):
+    # the standalone Linux app: prepare while the monitor runs (download only), install once it has closed
+    app = tmp_path / "app" / "CO2-Response"
+    app.mkdir(parents=True)
+    (app / "CO2-Response").write_bytes(b"old")
+    payload = tarball({"CO2-Response/CO2-Response": b"new"})
+    net = Net(release(payload=payload), payload)
+    job = updater.UpdateJob("app", "0.7.0", folder=tmp_path / "updates", platform="linux", executable=str(app / "CO2-Response"), get_json=net.get_json, open_url=net.open_url)
+    assert job.prepare() and job.tag == "v0.8.0" and job.done == job.total == len(payload)
+    assert (app / "CO2-Response").read_bytes() == b"old"  # nothing installed yet
+    assert job.install() and (app / "CO2-Response").read_bytes() == b"new"
+    assert "Updated to v0.8.0" in job.message
+    assert updater.restart_command("app", ["--sim"], platform="linux", executable=str(app / "CO2-Response")) == [str(app / "CO2-Response"), "--sim"]
+
+
+def test_update_now_up_to_date_offline_or_cancelled_is_not_ready(tmp_path):
+    exe = tmp_path / "CO2-Response.exe"
+    exe.write_bytes(b"old")
+    kw = dict(folder=tmp_path / "updates", platform="win32", executable=str(exe))
+    up = Net(release(tag="v0.7.0", asset="CO2-Response.exe"))
+    job = updater.UpdateJob("app", "0.7.0", get_json=up.get_json, open_url=up.open_url, **kw)
+    assert not job.prepare() and job.message == "CO2-Response 0.7.0 is up to date."
+    off = Net(OSError("no network"))
+    job = updater.UpdateJob("app", "0.7.0", get_json=off.get_json, open_url=off.open_url, **kw)
+    assert not job.prepare() and "Could not check" in job.message
+    new = Net(release(asset="CO2-Response.exe", payload=b"new"), b"new")
+    job = updater.UpdateJob("app", "0.7.0", get_json=new.get_json, open_url=new.open_url, **kw)
+    job.cancel()
+    assert not job.prepare() and "cancelled" in job.message and exe.read_bytes() == b"old"
+
+
+def test_update_now_for_a_pip_install_runs_pip_after_closing(tmp_path, monkeypatch):
+    net = Net(release(tag="v0.9.0"))
+    calls = []
+    folder = tmp_path / "updates-source"
+    job = updater.UpdateJob("pip", "0.8.0", folder=folder, get_json=net.get_json, open_url=net.open_url, run=lambda cmd: calls.append(cmd) or 0)
+    assert job.prepare() and job.tag == "v0.9.0" and calls == []  # pip only runs once the monitor has closed
+    monkeypatch.setattr(updater.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "0.9.0\n", ""))
+    assert job.install() and job.message == "Updated: CO2-Response 0.9.0."
+    assert len(calls) == 2 and calls[0][-1] in (f"co2response[desktop] @ git+{updater.REPO_URL}", f"co2response @ git+{updater.REPO_URL}")
+    assert updater.available_update("pip", "0.8.0", folder) is None  # installed: the notice goes
+    assert updater.restart_command("pip", ["--sim"]) == [sys.executable, "-m", "co2response", "--sim"]
+    # pip fails: the last line of its error is what the operator sees
+    job = updater.UpdateJob("pip", "0.8.0", folder=folder, get_json=net.get_json, open_url=net.open_url)
+    job.prepare()
+    monkeypatch.setattr(updater.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "Collecting...\nERROR: no network\n"))
+    assert not job.install() and job.message == "The update did not finish (pip failed). ERROR: no network"
+
+
+def test_a_git_copy_is_pulled(tmp_path):
+    calls = []
+    job = updater.UpdateJob("git", "0.8.0", folder=tmp_path, run=lambda cmd: calls.append(cmd) or 0)
+    assert job.install() and calls == [["git", "-C", str(Path(updater.__file__).resolve().parents[1]), "pull", "--ff-only"]]
+
+
+def test_restart_replaces_this_program_or_waits_for_the_new_one(monkeypatch):
+    seen = []
+    monkeypatch.setattr(updater.os, "execv", lambda exe, args: seen.append(("execv", exe, args)))
+    monkeypatch.setattr(updater.subprocess, "Popen", lambda cmd: seen.append(("popen", cmd)))
+    monkeypatch.setattr(updater.subprocess, "call", lambda cmd: seen.append(("call", cmd)) or 7)
+    assert updater.restart(["/x/app", "--sim"], "linux") == 0 and seen[-1] == ("execv", "/x/app", ["/x/app", "--sim"])
+    assert updater.restart(["C:/app.exe"], "win32") == 0 and seen[-1] == ("popen", ["C:/app.exe"])  # a window: start it and end
+    assert updater.restart(["C:/t.exe"], "win32", console=True) == 7 and seen[-1] == ("call", ["C:/t.exe"])  # a terminal: wait for it
+
+
+def test_the_terminal_program_installs_a_download_at_start_up(tmp_path, monkeypatch):
+    from co2response import __main__ as m
+
+    monkeypatch.setenv("CO2R_HOME", str(tmp_path))
+    monkeypatch.setattr(updater, "is_frozen", lambda: True)
+    monkeypatch.setattr(updater, "BUILD", "terminal")
+    seen = {}
+    monkeypatch.setattr(updater, "install_staged", lambda **k: seen.update(k) or "v0.8.0")
+    monkeypatch.setattr(updater, "install_target", lambda **k: tmp_path / "co2response-terminal")
+    monkeypatch.setattr(updater, "relaunch", lambda target, args, platform=None, kind="app": seen.update(relaunched=kind) or 5)
+    assert m.apply_pending_update(["--tui"]) == 5 and seen == {"kind": "terminal", "relaunched": "terminal"}

@@ -42,6 +42,11 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(12, 8, 12, 8)
         lay.setSpacing(6)
         self.header = Header()
+        self.header.update_btn.clicked.connect(self.update_now)
+        #: set by update_now: what ``ui.app.run`` installs once the window has closed
+        self.pending_update = None
+        #: a newer version the last check found (shown in the header and in Settings > Updates)
+        self.update_tag: str | None = None
         self.strip = AlarmStrip()
         self.strip.acknowledge.connect(engine.acknowledge)
         self.strip.arm_audio.connect(lambda: engine.arm_audio())
@@ -136,6 +141,28 @@ class MainWindow(QMainWindow):
             rec = e.start_recording()
             where = "written to disk every second" if rec else "kept in memory: the sessions folder cannot be written"
             self.toast(f"Recording {e.recorder.file_name} ({where}).")
+
+    def set_update_available(self, tag: str | None) -> None:
+        self.update_tag = tag
+        self.header.show_update(tag)
+
+    def update_now(self) -> None:
+        """Settings > Updates, or the header's "Update to …": find the newer version (the
+        monitor keeps running meanwhile), then close, install it and start again. Never
+        while a recording is on."""
+        if self.engine.recorder.active:
+            self.toast("Stop the recording first: the app never updates during a recording.", 6000)
+            return
+        from .updates import prepare_update
+
+        job = prepare_update(self)
+        if job is None:
+            return
+        if self.engine.recorder.active:  # started while the update was downloading
+            self.toast("A recording started, so the update was not installed. It installs the next time the app is closed.", 8000)
+            return
+        self.pending_update = job
+        self.close()
 
     def choose_port(self) -> None:
         dlg = PortDialog(self, self.engine.port_lister, self.engine.settings.last_port)

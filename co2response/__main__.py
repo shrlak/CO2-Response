@@ -136,7 +136,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Unknown situation {args.situation!r}; --list-situations shows them.", file=sys.stderr)
             return 2
 
-    done = apply_pending_update(argv if argv is not None else sys.argv[1:])
+    launch = list(argv if argv is not None else sys.argv[1:])
+    from . import updater
+
+    updater.launch_args = launch  # an update from inside the app starts the new version with these
+    done = apply_pending_update(launch)
     if done is not None:
         return done
 
@@ -160,88 +164,61 @@ def main(argv: list[str] | None = None) -> int:
     return run(sim=args.sim or bool(args.situation), port=args.port, replay=args.replay, exit_after=args.exit_after, situation=args.situation, speed=args.speed, resume=args.resume)
 
 
-REPO_URL = "https://github.com/shrlak/CO2-Response"
+from .updater import REPO_URL  # noqa: E402, F401  (kept here for the tests and older scripts)
 
 
-def update_standalone() -> int:
-    """``--update`` in the standalone app: download the latest release and install it now."""
+def update_standalone(kind: str = "app") -> int:
+    """``--update`` in a standalone build: download the latest release and install it now."""
     from . import updater
 
     print(f"{APP_NAME} {__version__}: checking for updates …", flush=True)
-    msg = updater.check_and_stage(force=True)
+    msg = updater.check_and_stage(force=True, kind=kind)
     print(msg)
-    if updater.staged_update() is None:
-        return 1 if updater.read_state().get("last_error") else 0
-    tag = updater.install_staged()
+    if updater.staged_update(kind=kind) is None:
+        return 1 if updater.read_state(kind=kind).get("last_error") else 0
+    tag = updater.install_staged(kind=kind)
     if tag is None:
-        print(updater.read_state().get("last_error", "The update could not be installed."), file=sys.stderr)
+        print(updater.read_state(kind=kind).get("last_error", "The update could not be installed."), file=sys.stderr)
         return 1
     print(f"Updated to {tag}. The previous version is kept beside it (.old). Start {APP_NAME} again to use the new one.")
     return 0
 
 
 def apply_pending_update(argv: list[str]) -> int | None:
-    """Standalone app, at start-up only (before a window or a recording exists): install a
+    """Standalone builds, at start-up only (before a window or a recording exists): install a
     downloaded update and start the new version. Returns what main() should return, or None
     to carry on with this version (no update waiting, turned off, or it could not install)."""
     from . import updater
 
-    if not updater.is_frozen() or not updater.enabled_by_environment():
+    kind = updater.install_kind()
+    if kind not in updater.SELF_INSTALLING or not updater.enabled_by_environment():
         return None
     from .settings import SettingsStore
 
     if not SettingsStore().load_settings().auto_update:
         return None
-    if updater.install_staged() is None:
+    if updater.install_staged(kind=kind) is None:
         return None
-    target = updater.install_target()
-    return updater.relaunch(target, argv) if target is not None else None
+    target = updater.install_target(kind=kind)
+    return updater.relaunch(target, argv, kind=kind) if target is not None else None
 
 
 def update(run=None) -> int:
     """``--update``: bring this installation up to the latest version.
 
-    Run from a copy of the repository, that is ``git pull``; installed with pip (or the
-    install script), it reinstalls the package from GitHub, with the desktop window if
-    it is installed now."""
+    The standalone builds download the latest release and install it. Run from a copy of
+    the repository, that is ``git pull``; installed with pip (or the install script), it
+    reinstalls the package from GitHub, with the desktop window if it is installed now."""
     import subprocess
-    from pathlib import Path
 
     from . import updater
 
-    if updater.is_frozen():
-        return update_standalone()
-    run = run or subprocess.call
-    root = Path(__file__).resolve().parents[1]
-    if (root / ".git").exists():
-        print(f"Updating the copy of the repository in {root} (git pull) …")
-        code = run(["git", "-C", str(root), "pull", "--ff-only"])
-        if code == 0:
-            print("Updated. If the requirements changed, run:  pip install -r requirements.txt")
-        return code
-    try:
-        import PySide6  # noqa: F401
-
-        extra = "[desktop]"
-    except ImportError:
-        extra = ""
-    spec = f"co2response{extra} @ git+{REPO_URL}"
-    print(f"Updating {APP_NAME} {__version__} from GitHub …", flush=True)
-    # quiet: pip says nothing unless something goes wrong
-    pip = [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--upgrade"]
-    # the package itself always (same version number or not), then whatever it now needs
-    code = run([*pip, "--force-reinstall", "--no-deps", spec])
-    if code == 0:
-        code = run([*pip, spec])
-    if code != 0:
-        print("The update did not finish; see the messages above.")
-        return code
-    try:
-        new = subprocess.run([sys.executable, "-c", "import co2response; print(co2response.__version__)"], capture_output=True, text=True, timeout=60).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        new = ""
-    print(f"Updated: {APP_NAME} {new or 'is up to date'}." if new else "Updated.")
-    return 0
+    kind = updater.install_kind()
+    if kind in updater.SELF_INSTALLING:
+        return update_standalone(kind)
+    code, msg = updater.update_source(kind, run=run or subprocess.call, say=lambda m: print(m, flush=True))
+    print(msg if code == 0 else f"{msg} See the messages above.")
+    return code
 
 
 def save_capno(args) -> None:

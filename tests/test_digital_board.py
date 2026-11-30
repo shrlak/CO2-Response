@@ -512,3 +512,55 @@ def test_update_pulls_a_repository_copy_or_reinstalls_from_github(monkeypatch, c
     assert all("--quiet" in c for c in calls)  # pip's long log stays out of the way
     out = capsys.readouterr().out
     assert "Updated" in out and len(out.splitlines()) <= 4
+
+
+def test_terminal_monitor_updates_with_the_u_key(tmp_path, monkeypatch, capsys):
+    pytest.importorskip("textual")
+    from co2response import updater
+    from co2response.tui import app as tui
+    from co2response.tui.app import MonitorApp, Picker
+
+    monkeypatch.setenv("CO2R_HOME", str(tmp_path))
+    monkeypatch.delenv("CO2R_NO_UPDATE", raising=False)
+
+    class Job:
+        kind, done, total, ready, tag, message, installed = "terminal", 0, 0, True, "v9.0.0", "", False
+
+        def prepare(self):
+            return True
+
+        def install(self, say=None):
+            self.installed, self.message = True, "Updated to v9.0.0; the previous version is kept beside it (.old)."
+            return True
+
+    jobs: list = []
+    monkeypatch.setattr(updater, "UpdateJob", lambda: jobs.append(Job()) or jobs[-1])
+
+    async def go():
+        app = MonitorApp(sim=True)
+        async with app.run_test(size=(150, 46)) as pilot:
+            await pilot.pause(0.5)
+            app.engine.start_recording()
+            await pilot.press("u")
+            await pilot.pause(0.2)
+            assert jobs == []  # never during a recording
+            app.engine.stop_recording()
+            await pilot.press("u")
+            await pilot.pause(0.5)
+            assert isinstance(app.screen, Picker) and "v9.0.0 is downloaded" in app.screen.note
+            app.screen.dismiss("install")
+            await pilot.pause(0.5)
+        return app
+
+    import asyncio
+
+    app = asyncio.run(go())
+    assert app.pending_update is jobs[0] and app.update_tag == "v9.0.0"
+    # once the display has closed: install, then start the new program in this terminal with the same options
+    started = []
+    monkeypatch.setattr(updater, "launch_args", ["--tui", "--sim"])
+    monkeypatch.setattr(updater, "restart_command", lambda kind, args: ["/opt/co2response-terminal", *args])
+    monkeypatch.setattr(updater, "restart", lambda cmd, platform=None, console=False: started.append((cmd, console)) or 0)
+    assert tui.install_and_restart(app.pending_update) == 0
+    assert started == [(["/opt/co2response-terminal", "--tui", "--sim"], True)]
+    assert "Updated to v9.0.0" in capsys.readouterr().out
