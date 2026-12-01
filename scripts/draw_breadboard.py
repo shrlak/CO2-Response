@@ -346,8 +346,8 @@ leg("g15", "#bdbdbd")
 leg("g17", "#bdbdbd")
 
 # Level shifter U1 (Adafruit 757): A side in d23-d28, B side in g23-g28
-SH_A = ["A1", "A2", "LV", "GND", "A3", "A4"]
-SH_B = ["B1", "B2", "HV", "GND", "B3", "B4"]
+SH_A = ["LV", "A1", "A2", "A3", "A4", "GND"]  # as printed on the Adafruit 757
+SH_B = ["HV", "B1", "B2", "B3", "B4", "GND"]
 rect(cx(23) - 14, 428, cx(28) - cx(23) + 28, 104, fill="#1d4f91", stroke="#0b2c57", r=4)
 text((cx(23) + cx(28)) / 2, 470, "U1 level shifter", 10, "middle", "bold", "#fff")
 text((cx(23) + cx(28)) / 2, 483, "BSS138 · Adafruit 757", 8.5, "middle", fill="#d8e6ff")
@@ -477,20 +477,20 @@ B = BOT_Y
 # Power
 wire(1, "5v", [(BXP["5V"], B), (BXP["5V"], 1044), (1180, 1044), (1180, 652), (cx(30) + 8, 652), hole("B+:30")], "Arduino 5V (power header)", "B+:30", badge=(1180, 780))
 wire(2, "gnd", [(BXP["GND "], B), (BXP["GND "], 1058), (1202, 1058), (1202, 632), (cx(30) + 8, 632), hole("B-:30")], "Arduino GND (power header)", "B-:30", badge=(1202, 840))
-wire(3, "3v3", [(BXP["3V3"], B), (BXP["3V3"], 1074), (1232, 1074), (1232, 390), (cx(25) + 12, 390), hole("b25")], "Arduino 3V3 (power header)", "b25 (shifter LV)", badge=(1232, 900))
+wire(3, "3v3", [(BXP["3V3"], B), (BXP["3V3"], 1074), (1232, 1074), (1232, 390), (cx(23) + 12, 390), hole("b23")], "Arduino 3V3 (power header)", "b23 (shifter LV)", badge=(1232, 900))
 wire(18, "ext", [hole("a3"), (cx(3), 362), (cx(4) - 6, 350), (cx(4) - 6, 326), hole("T+:4")], "a3 (J1 end pin, +)", "T+:4", badge=(cx(3) - 2, 352))
 wire(19, "gnd", [hole("a5"), (cx(5), 360), (cx(6), 352), hole("T-:6")], "a5 (J1 middle pin, −)", "T-:6", badge=(cx(6) + 24, 352))
 wire(20, "gnd", [hole("T-:2"), (cx(2) - 12, 344), (BOARD[0] - 10, 344), (BOARD[0] - 10, 616), (cx(2) - 12, 616), hole("B-:2")], "T-:2", "B-:2", badge=(BOARD[0] - 10, 560))
 
 
 # Level shifter and SprintIR-R
-wire(4, "5v", [hole("B+:26"), (cx(26) - 12, 632), (cx(26) - 12, 600), (cx(25), 592), hole("j25")], "B+:26", "j25 (shifter HV)", badge=(cx(25) + 6, 666))
-wire(5, "gnd", [hole("B-:28"), (cx(28), 604), (cx(26) + 12, 596), (cx(26), 588), hole("j26")], "B-:28", "j26 (shifter GND, 5 V side)", badge=(cx(29) + 4, 611))
-wire(6, "tx", [(TX["D1/TX"], T), (TX["D1/TX"], 700), (cx(23), 700), hole("j23")], "Arduino D1/TX", "j23 (shifter B1)", badge=(cx(23) - 2, 640))
-wire(7, "rx", [(TX["D0/RX"], T), (TX["D0/RX"], 690), (cx(24), 690), hole("j24")], "Arduino D0/RX", "j24 (shifter B2)", badge=(cx(24) + 2, 666))
-wire(8, "tx", [hole("a23"), (cx(23), 260), (SP[1][0], 240), SP[1]], "a23 (shifter A1)", "SprintIR-R pin 1 Rx_In", badge=(cx(23) - 4, 290))
-wire(9, "rx", [hole("a24"), (cx(24), 250), (SP[2][0], 232), SP[2]], "a24 (shifter A2)", "SprintIR-R pin 2 Tx_Out", badge=(cx(24) + 4, 262))
-wire(10, "gnd", [hole("a26"), (cx(26), 240), (SP[3][0], 224), SP[3]], "a26 (shifter GND, 3 V side)", "SprintIR-R pin 3 GND", badge=(cx(26) + 2, 290))
+wire(4, "5v", [hole("B+:22"), (cx(22) + 14, 632), (cx(22) + 14, 600), (cx(23), 592), hole("j23")], "B+:22", "j23 (shifter HV)", badge=(cx(22) + 14, 611))
+wire(5, "gnd", [hole("B-:28"), hole("j28")], "B-:28", "j28 (shifter GND, 5 V side)", badge=(cx(28), 601))
+wire(6, "tx", [(TX["D1/TX"], T), (TX["D1/TX"], 700), (cx(24), 700), hole("j24")], "Arduino D1/TX", "j24 (shifter B1)", badge=(cx(24) - 2, 666))
+wire(7, "rx", [(TX["D0/RX"], T), (TX["D0/RX"], 690), (cx(25), 690), hole("j25")], "Arduino D0/RX", "j25 (shifter B2)", badge=(cx(25) + 2, 640))
+wire(8, "tx", [hole("a24"), (cx(24), 260), (SP[1][0], 240), SP[1]], "a24 (shifter A1)", "SprintIR-R pin 1 Rx_In", badge=(cx(24) - 4, 290))
+wire(9, "rx", [hole("a25"), (cx(25), 250), (SP[2][0], 232), SP[2]], "a25 (shifter A2)", "SprintIR-R pin 2 Tx_Out", badge=(cx(25) + 4, 262))
+wire(10, "gnd", [hole("a28"), (cx(28), 240), (SP[3][0], 224), SP[3]], "a28 (shifter GND, 3 V side)", "SprintIR-R pin 3 GND", badge=(cx(28) + 2, 290))
 wire(11, "5v", [hole("B+:29"), (cx(29), 664), (1165, 664), (1165, 236), (SP[4][0], 236), SP[4]], "B+:29", "SprintIR-R pin 4 VDD", badge=(1165, 456))
 
 # Pump
@@ -562,7 +562,7 @@ text(
 text(
     24,
     PY2 + 17,
-    "Check the shifter's printed pin names against this order (A1 A2 LV GND A3 A4 / B1 B2 HV GND B3 B4) and keep each wire on the column of the named pin. "
+    "Check the shifter's printed pin names against this order (LV A1 A2 A3 A4 GND / HV B1 B2 B3 B4 GND, as printed on the Adafruit 757) and keep each wire in the row of the named pin. "
     "Rows 11-14, 19-22, 29-30 are free. Not in the purchase documents: the breadboard, jumper wires and USB cables C1, C2; R1, R2, D1 only as the electronics component kit.",
     10.5,
     fill="#333",

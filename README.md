@@ -483,7 +483,7 @@ Commands the app (or **Settings > Connection**) can send: `INFO`, `START`, `STOP
 | --- | --- |
 | No serial port appears | A charge-only cable (C1 or C2); C1 and C2 swapped on the isolator; try another USB port |
 | "FLOW SENSOR NOT ANSWERING" | The flow cable is off or on the wrong port (Settings > Connection > Flow sensor cable), unplugged, or the sensor is not clipped in fully; check it with `co2response --flow-cable PORT` |
-| "CO2 SENSOR NOT ANSWERING" | W8/W9 swapped; shifter HV and LV swapped; a wire in the row of the wrong shifter pin (the Adafruit 757's pins run A1, A2, LV, GND, A3, A4 and B1, B2, HV, GND, B3, B4: check the names printed on your board); W11 not on the +5V rail; `CO2_BAUD` not 38400 |
+| "CO2 SENSOR NOT ANSWERING" | W8/W9 swapped; shifter HV and LV swapped; a wire in the row of the wrong shifter pin (the Adafruit 757's pins run LV, A1, A2, A3, A4, GND and HV, B1, B2, B3, B4, GND: check the names printed on your board); the shifter's LV not on 3V3, or its GND not joined to the Arduino's GND; W11 not on the +5V rail; `CO2_BAUD` not 38400 |
 | Flow reads negative when breathing in | The SFM3300 is mounted backwards: turn it round, or set **Flow direction** to **Reversed** (Settings > Connection > Flow sensor cable) |
 | Inspired and expired volumes differ, flow not 0 at rest | The pump's draw: zero the flow with the mouthpiece capped and the pump on (step 7) |
 | CO2 rises late against the flow | The sample line's delay: shorten T4, then set the CO2 delay (step 10) |
