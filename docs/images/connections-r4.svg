@@ -130,57 +130,65 @@
 <text x="784" y="141" font-size="10" text-anchor="middle" font-weight="bold" fill="#00585e">1</text>
 <rect x="801" y="145" width="10" height="10" fill="#222" stroke="#000"/>
 <text x="806" y="141" font-size="10" text-anchor="middle" font-weight="bold" fill="#00585e">2</text>
-<rect x="823" y="145" width="10" height="10" fill="#222" stroke="#000"/>
-<text x="828" y="141" font-size="10" text-anchor="middle" font-weight="bold" fill="#00585e">3</text>
-<rect x="845" y="145" width="10" height="10" fill="#222" stroke="#000"/>
-<text x="850" y="141" font-size="10" text-anchor="middle" font-weight="bold" fill="#00585e">4</text>
-<rect x="762" y="200" width="132" height="54" rx="6" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<rect x="867" y="145" width="10" height="10" fill="#222" stroke="#000"/>
+<text x="872" y="141" font-size="10" text-anchor="middle" font-weight="bold" fill="#00585e">3</text>
+<rect x="889" y="145" width="10" height="10" fill="#222" stroke="#000"/>
+<text x="894" y="141" font-size="10" text-anchor="middle" font-weight="bold" fill="#00585e">4</text>
+<rect x="740" y="200" width="154" height="54" rx="6" fill="#fff" stroke="#333" stroke-width="1.6"/>
+<rect x="757" y="195" width="10" height="10" fill="#222" stroke="#000"/>
+<text x="762" y="218" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">LV</text>
 <rect x="779" y="195" width="10" height="10" fill="#222" stroke="#000"/>
 <text x="784" y="218" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">A1</text>
 <rect x="801" y="195" width="10" height="10" fill="#222" stroke="#000"/>
 <text x="806" y="218" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">A2</text>
 <rect x="823" y="195" width="10" height="10" fill="#222" stroke="#000"/>
-<text x="828" y="218" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">GND</text>
+<text x="828" y="218" font-size="9" text-anchor="middle" font-weight="bold" fill="#9ab">A3</text>
+<rect x="845" y="195" width="10" height="10" fill="#222" stroke="#000"/>
+<text x="850" y="218" font-size="9" text-anchor="middle" font-weight="bold" fill="#9ab">A4</text>
 <rect x="867" y="195" width="10" height="10" fill="#222" stroke="#000"/>
-<text x="872" y="218" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">LV</text>
+<text x="872" y="218" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">GND</text>
+<rect x="757" y="249" width="10" height="10" fill="#222" stroke="#000"/>
+<text x="762" y="245" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">HV</text>
 <rect x="779" y="249" width="10" height="10" fill="#222" stroke="#000"/>
 <text x="784" y="245" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">B1</text>
 <rect x="801" y="249" width="10" height="10" fill="#222" stroke="#000"/>
 <text x="806" y="245" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">B2</text>
 <rect x="823" y="249" width="10" height="10" fill="#222" stroke="#000"/>
-<text x="828" y="245" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">GND</text>
+<text x="828" y="245" font-size="9" text-anchor="middle" font-weight="bold" fill="#9ab">B3</text>
+<rect x="845" y="249" width="10" height="10" fill="#222" stroke="#000"/>
+<text x="850" y="245" font-size="9" text-anchor="middle" font-weight="bold" fill="#9ab">B4</text>
 <rect x="867" y="249" width="10" height="10" fill="#222" stroke="#000"/>
-<text x="872" y="245" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">HV</text>
-<text x="754" y="216" font-size="12" text-anchor="end" font-weight="bold" fill="#111">BSS138 level shifter</text>
-<text x="754" y="231" font-size="10" text-anchor="end" font-weight="normal" fill="#444">(Adafruit 757)</text>
-<text x="754" y="245" font-size="10" text-anchor="end" font-weight="normal" fill="#444">top: 3 V side · bottom: 5 V side</text>
+<text x="872" y="245" font-size="9" text-anchor="middle" font-weight="bold" fill="#00585e">GND</text>
+<text x="732" y="216" font-size="12" text-anchor="end" font-weight="bold" fill="#111">BSS138 level shifter</text>
+<text x="732" y="231" font-size="10" text-anchor="end" font-weight="normal" fill="#444">(Adafruit 757), pins as printed</text>
+<text x="732" y="245" font-size="10" text-anchor="end" font-weight="normal" fill="#444">top: 3 V side · bottom: 5 V side</text>
 <path d="M784 200 L784 150" fill="none" stroke="#2ca02c" stroke-width="2.6" stroke-linejoin="round"/>
 <path d="M806 200 L806 150" fill="none" stroke="#17becf" stroke-width="2.6" stroke-linejoin="round"/>
-<path d="M828 200 L828 150" fill="none" stroke="#111111" stroke-width="2.6" stroke-linejoin="round"/>
-<rect x="754.0" y="167" width="24" height="18" rx="9" fill="#fff" stroke="#2ca02c" stroke-width="2"/>
-<text x="766" y="180.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#2ca02c">W8</text>
-<rect x="796.0" y="167" width="24" height="18" rx="9" fill="#fff" stroke="#17becf" stroke-width="2"/>
-<text x="808" y="180.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#17becf">W9</text>
-<rect x="835.0" y="167" width="30" height="18" rx="9" fill="#fff" stroke="#111111" stroke-width="2"/>
-<text x="850" y="180.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#111111">W10</text>
-<path d="M850 150 L850 166 L1010 166 L1010 316" fill="none" stroke="#d62728" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M872 200 L872 150" fill="none" stroke="#111111" stroke-width="2.6" stroke-linejoin="round"/>
+<rect x="758.0" y="157" width="24" height="18" rx="9" fill="#fff" stroke="#2ca02c" stroke-width="2"/>
+<text x="770" y="170.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#2ca02c">W8</text>
+<rect x="806.0" y="157" width="24" height="18" rx="9" fill="#fff" stroke="#17becf" stroke-width="2"/>
+<text x="818" y="170.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#17becf">W9</text>
+<rect x="837.0" y="157" width="30" height="18" rx="9" fill="#fff" stroke="#111111" stroke-width="2"/>
+<text x="852" y="170.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#111111">W10</text>
+<path d="M894 150 L894 166 L1010 166 L1010 316" fill="none" stroke="#d62728" stroke-width="2.6" stroke-linejoin="round"/>
 <circle cx="1010" cy="316" r="4.2" fill="#d62728"/>
 <rect x="995.0" y="227" width="30" height="18" rx="9" fill="#fff" stroke="#d62728" stroke-width="2"/>
 <text x="1010" y="240.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#d62728">W11</text>
 <path d="M784 254 L784 424" fill="none" stroke="#2ca02c" stroke-width="2.6" stroke-linejoin="round"/>
 <path d="M806 254 L806 424" fill="none" stroke="#17becf" stroke-width="2.6" stroke-linejoin="round"/>
-<rect x="754.0" y="263" width="24" height="18" rx="9" fill="#fff" stroke="#2ca02c" stroke-width="2"/>
-<text x="766" y="276.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#2ca02c">W6</text>
-<rect x="796.0" y="363" width="24" height="18" rx="9" fill="#fff" stroke="#17becf" stroke-width="2"/>
-<text x="808" y="376.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#17becf">W7</text>
-<path d="M828 254 L828 332" fill="none" stroke="#111111" stroke-width="2.6" stroke-linejoin="round"/>
-<circle cx="828" cy="332" r="4.2" fill="#111"/>
-<rect x="822.0" y="267" width="24" height="18" rx="9" fill="#fff" stroke="#111111" stroke-width="2"/>
-<text x="834" y="280.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#111111">W5</text>
-<path d="M872 254 L872 316" fill="none" stroke="#d62728" stroke-width="2.6" stroke-linejoin="round"/>
-<circle cx="872" cy="316" r="4.2" fill="#d62728"/>
-<rect x="860.0" y="267" width="24" height="18" rx="9" fill="#fff" stroke="#d62728" stroke-width="2"/>
-<text x="872" y="280.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#d62728">W4</text>
+<rect x="758.0" y="363" width="24" height="18" rx="9" fill="#fff" stroke="#2ca02c" stroke-width="2"/>
+<text x="770" y="376.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#2ca02c">W6</text>
+<rect x="806.0" y="363" width="24" height="18" rx="9" fill="#fff" stroke="#17becf" stroke-width="2"/>
+<text x="818" y="376.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#17becf">W7</text>
+<path d="M872 254 L872 332" fill="none" stroke="#111111" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="872" cy="332" r="4.2" fill="#111"/>
+<rect x="878.0" y="267" width="24" height="18" rx="9" fill="#fff" stroke="#111111" stroke-width="2"/>
+<text x="890" y="280.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#111111">W5</text>
+<path d="M762 254 L762 316" fill="none" stroke="#d62728" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="762" cy="316" r="4.2" fill="#d62728"/>
+<rect x="736.0" y="267" width="24" height="18" rx="9" fill="#fff" stroke="#d62728" stroke-width="2"/>
+<text x="748" y="280.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#d62728">W4</text>
 <path d="M540 696 L540 750 L940 750 L940 316" fill="none" stroke="#d62728" stroke-width="2.6" stroke-linejoin="round"/>
 <circle cx="940" cy="316" r="4.2" fill="#d62728"/>
 <rect x="748.0" y="741" width="24" height="18" rx="9" fill="#fff" stroke="#d62728" stroke-width="2"/>
@@ -189,10 +197,10 @@
 <circle cx="925" cy="332" r="4.2" fill="#111"/>
 <rect x="808.0" y="727" width="24" height="18" rx="9" fill="#fff" stroke="#111111" stroke-width="2"/>
 <text x="820" y="740.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#111111">W2</text>
-<path d="M518 696 L518 764 L980 764 L980 186 L872 186 L872 200" fill="none" stroke="#9467bd" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M518 696 L518 764 L980 764 L980 190 L762 190 L762 200" fill="none" stroke="#9467bd" stroke-width="2.6" stroke-linejoin="round"/>
 <rect x="688.0" y="755" width="24" height="18" rx="9" fill="#fff" stroke="#9467bd" stroke-width="2"/>
 <text x="700" y="768.5" font-size="11" text-anchor="middle" font-weight="bold" fill="#9467bd">W3</text>
-<text x="880" y="182" font-size="10" text-anchor="start" font-weight="bold" fill="#9467bd">3V3 → LV</text>
+<text x="756" y="186" font-size="10" text-anchor="end" font-weight="bold" fill="#9467bd">3V3 → LV</text>
 <rect x="1060" y="200" width="130" height="56" rx="6" fill="#fff" stroke="#333" stroke-width="1.6"/>
 <text x="1125" y="221" font-size="12" text-anchor="middle" font-weight="bold" fill="#111">Q1 IRLZ44N</text>
 <text x="1125" y="235" font-size="9" text-anchor="middle" font-weight="normal" fill="#444">front view, legs down</text>
