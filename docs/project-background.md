@@ -70,7 +70,7 @@ From the brainstorming summary (Oct 8) and the mid-semester presentation:
 The brainstorm also asks for:
 
 - **Displays:** EtCO2, MV and RR against time, plus MV against EtCO2.
-- **SpO2** as a safety variable.
+- **SpO2** as a safety variable (watched by a standalone pulse oximeter; the app no longer has an SpO2 channel).
 - **One system** instead of moving data through several programs.
 - **Abnormal conditions** detected, with the operator warned, the test paused and gas delivery stopped.
 - **Hardware:** a mask that fits and seals across pediatric face sizes, and a compact setup without a lot of tubing.
@@ -103,7 +103,7 @@ The mid-semester deck proposes two software solutions. **This repo already imple
 | 5. Safety: check every breath; warn near 60, stop alert at 65 | Yes: the warning after 2 breaths, the stop on every sample (0.5 s) and every breath. A new high alarm cancels a silence |
 | 6. Live dashboard: flow and CO2 waves, live MV-vs-EtCO2 plot, start/end buttons | Yes: waves, numbers, live response plot, EtCO2/MV/RR trends, and the three test keys with a timer |
 | 7. Final analysis when the operator ends the test: slope, r, plot, PDF | Yes: on screen, in the PDF report, and in `co2r.session.co2_response` |
-| Hardware | Arduino + ADS1115 firmware with a heartbeat watchdog and buzzer, a valve output and an optional SpO2 input; NI-DAQmx and LabJack drivers (none yet tried on hardware) |
+| Hardware | Arduino + ADS1115 firmware with a heartbeat watchdog and buzzer, a valve output; NI-DAQmx and LabJack drivers (none yet tried on hardware) |
 
 ## 5. How to run a test with the software (Read's method)
 
@@ -126,9 +126,9 @@ The markers are what split the test. The keys place markers labelled **Baseline*
 
 | Gap | Asked for in | Notes |
 | --- | --- | --- |
-| Automatic CO2 stop (≤ 1 s) and emergency stop | Deck design inputs; brainstorm | **Built, not tested on hardware, off by default.** The board has a valve output; with it switched on in the app, the stop alarm (about 0.5 s after CO2 reaches the limit), apnea and low SpO2 return the valve to room air, and so do the Emergency stop key, a disconnect and the board's own watchdog. Still needed: the valve and its driver, and a bench measurement of the time to room air (open question 33) |
+| Automatic CO2 stop (≤ 1 s) and emergency stop | Deck design inputs; brainstorm | **Built, not tested on hardware, off by default.** The board has a valve output; with it switched on in the app, the stop alarm (about 0.5 s after CO2 reaches the limit), and apnea return the valve to room air, and so do the Emergency stop key, a disconnect and the board's own watchdog. Still needed: the valve and its driver, and a bench measurement of the time to room air (open question 33) |
 | PowerLab / LabChart file import | Deck Solution A | **Built from LabChart's documented text-export layout; not tried on a real export.** Needs a sample export from CHOP to confirm channel names, units and the flow's sign (open question 32) |
-| SpO2 channel | Brainstorm safety; CHOP records SAT | **Built, not tested on hardware, off by default.** An oximeter's analog output on A3 gives a tile, a low-SpO2 alarm and a column in the recording. Still needed: the oximeter and its output scaling (open question 34) |
+| SpO2 channel | Brainstorm safety; CHOP records SAT | **Removed.** It was built for the ADC board and never had an oximeter to read; it was taken out to keep the app simple. A standalone pulse oximeter with its own alarm watches SpO2 (open question 34) |
 | Gas delivery / blending | Brainstorm | Read's method needs only the bag and valve. A blender is out of scope unless the design changes |
 | Validation on real hardware | Mid-semester review | Nothing has been run on the real sensors (§7) |
 

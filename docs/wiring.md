@@ -220,7 +220,7 @@ The pump draws its sample through the sample port, which is on the subject's sid
 
 ### The CO2 delay
 
-The sample line makes the CO2 arrive later than the flow: roughly the tubing's volume divided by the sample flow (1 m of 2.5 mm tubing at 0.2 L/min is about 1.5 s), plus the sensor's response. Record a minute of quiet breathing and open it in **Data & recordings > Open** (or run `co2response --analyze file.csv`). The in-depth analysis gives **CO2 delay after expiration starts**; put (that − 0.2 s) × 1000 into **Settings > Display & units > CO2 signal delay** (ms), so each breath's CO2 is paired with its own flow.
+The sample line makes the CO2 arrive later than the flow: roughly the tubing's volume divided by the sample flow (1 m of 2.5 mm tubing at 0.2 L/min is about 1.5 s), plus the sensor's response. Record a minute of quiet breathing and open it in **Settings > Recordings > Open** (or run `co2response --analyze file.csv`). The in-depth analysis gives **CO2 delay after expiration starts**; put (that − 0.2 s) × 1000 into **Settings > Display & units > CO2 signal delay** (ms), so each breath's CO2 is paired with its own flow.
 
 ### Zeroing the CO2 sensor
 
@@ -256,7 +256,7 @@ Arduino Uno + ADS1115 16-bit ADC breakout over I2C. Change `firmware/CO2Response
 | A0 | Capnograph analog output | Add a 1 MΩ pull-up from A0 to VDD so an unplugged capnograph reads at the high rail and raises a technical alarm. |
 | A1 | Flow sensor output | |
 | A2 | Pneumotach pressure transducer output | Single-ended by default. |
-| A3 | Spare, the transducer's second output, or a pulse oximeter's analog output | Set `PNEUMO_DIFFERENTIAL 1` to read A2–A3 differentially, **or** `SPO2_CHANNEL 1` to send A3 as a fourth value (SpO2). Not both. |
+| A3 | Spare, or the transducer's second output | Set `PNEUMO_DIFFERENTIAL 1` to read A2–A3 differentially. |
 
 ### Buzzer (host watchdog)
 
@@ -277,12 +277,6 @@ The pin gives a 5 V logic signal at a few milliamps. **It cannot drive a solenoi
 
 The board starts on room air and returns to room air by itself when the host watchdog trips (the app stopped). The app switches the valve only when **Settings > Alarms > Switch the valve from the app** is on; **Emergency stop** always sends it to room air. See [protocol.md](protocol.md) and [safety.md](safety.md). This output has not been tested on hardware.
 
-### Pulse oximeter (optional)
-
-No oximeter is being bought for this project; this is only for a team that has one.
-
-Wire the oximeter's analog SpO2 output to A3 and its ground to the common ground, build the firmware with `SPO2_CHANNEL 1`, and switch on **Settings > Display & units > SpO2 channel connected**. Enter the output's scaling from the oximeter's manual (often 1 V = 100 %). The same input-range rule applies: nothing above VDD.
-
 ## Rules
 
 - **Common ground.** Sensor grounds, ADC ground and Arduino ground must be joined. Most noise and offset problems are a missing ground.
@@ -293,6 +287,6 @@ Wire the oximeter's analog SpO2 output to A3 and its ground to the common ground
 
 ## Checking the wiring
 
-1. Flash the firmware, connect, and run **Settings > Diagnostics > Hardware check**. If the ADC is not answering, the check shows the firmware's I2C scan: `none` means no power or SDA/SCL not connected; `0x49`–`0x4B` means the ADDR pin is not on GND.
-2. In **Settings > Display & units**, turn on **Show raw volts** to see each channel's voltage under its number.
+1. Flash the firmware, connect, and run **Settings > Connection > Hardware check**. If the ADC is not answering, the check shows the firmware's I2C scan: `none` means no power or SDA/SCL not connected; `0x49`–`0x4B` means the ADDR pin is not on GND.
+2. **Settings > Calibration** shows each channel's live voltage (**Raw**) on its card.
 3. A channel pinned at 0 V or 5 V for 2 s raises an "AT ADC RAIL" technical alarm (CO2 only at 5 V).

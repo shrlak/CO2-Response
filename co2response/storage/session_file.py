@@ -94,8 +94,6 @@ class SessionMeta:
     alarm_settings: Any = None
     #: the test settings: how the response is analysed, and the subject's size
     test: Any = None
-    #: the SpO2 channel's settings, when an oximeter is connected
-    spo2: Any = None
 
 
 @dataclass
@@ -151,8 +149,6 @@ def format_header(m: SessionMeta) -> str:
         lines.append(f"# alarm_settings,{js_json(to_dict(m.alarm_settings))}")
     if m.test is not None:
         lines.append(f"# test,{js_json(to_dict(m.test))}")
-    if m.spo2 is not None:
-        lines.append(f"# spo2,{js_json(to_dict(m.spo2))}")
     lines.append(",".join(COLUMNS))
     return "\n".join(lines) + "\n"
 
@@ -303,13 +299,10 @@ class ParsedSession:
     breaths: list[BreathRec] = field(default_factory=list)
     events: list[EventRec] = field(default_factory=list)
     duration_s: float = 0.0
-    #: the fourth input's raw volts and the SpO2 from it (NaN without an oximeter)
+    #: the fourth input's raw volts and the spo2_pct column: empty in new recordings, kept
+    #: so recordings from versions that had an SpO2 channel export unchanged
     v3: np.ndarray = field(default_factory=lambda: np.zeros(0))
     spo2: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
-
-    @property
-    def has_spo2(self) -> bool:
-        return bool(len(self.spo2)) and bool(np.isfinite(self.spo2).any())
 
 
 def _f(s: str) -> float:
@@ -582,7 +575,6 @@ def export_session_parts(s: ParsedSession, rng: Range | None = None, app_version
             processing=_safe_json(s.meta.get("processing")),
             alarm_settings=_safe_json(s.meta["alarm_settings"]) if s.meta.get("alarm_settings") else None,
             test=_safe_json(s.meta["test"]) if s.meta.get("test") else None,
-            spo2=_safe_json(s.meta["spo2"]) if s.meta.get("spo2") else None,
         )
     )
     if rng is not None:
@@ -752,8 +744,6 @@ class SessionSummary:
     vt: float
     mv: float
     rate_hz: int
-    #: lowest SpO2 recorded, % (NaN without an oximeter)
-    spo2_min: float = NAN
 
     def as_stats(self) -> dict:
         return dict(self.__dict__)
@@ -795,7 +785,6 @@ def summarize(s: ParsedSession) -> SessionSummary:
         vt=_mean(b.vt for b in good),
         mv=_mean(b.mv for b in good),
         rate_hz=js_round(((s.n - 1) * 1000) / span) if span > 0 else 0,
-        spo2_min=float(np.nanmin(s.spo2)) if s.has_spo2 else NAN,
     )
 
 

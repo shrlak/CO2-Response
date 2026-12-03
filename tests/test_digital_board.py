@@ -39,7 +39,7 @@ def data(core: SimulatorCore, seconds: float):
 
 
 def test_digital_board_says_what_it_is_and_sends_units():
-    core = SimulatorCore(simulator_encoders(None, digital=True), -9999, 9999, digital=True)
+    core = SimulatorCore(simulator_encoders(digital=True), -9999, 9999, digital=True)
     info = parse_line(core.command("INFO")[0])
     assert info.fields["UNITS"] == "1" and info.fields["BOARD"] == "UNO_R4" and info.fields["CH"] == "2"
     rows = data(core, 8)
@@ -55,14 +55,14 @@ def test_digital_board_says_what_it_is_and_sends_units():
 
 
 def test_a_sensor_that_does_not_answer_is_sent_as_9999():
-    core = SimulatorCore(simulator_encoders(None, digital=True), -9999, 9999, digital=True)
+    core = SimulatorCore(simulator_encoders(digital=True), -9999, 9999, digital=True)
     core.model.set_params(co2_disconnected=True, flow_disconnected=True)
     rows = data(core, 1)
     assert rows[-1] == [NOT_ANSWERING, NOT_ANSWERING]
 
 
 def test_board_commands_are_answered():
-    core = SimulatorCore(simulator_encoders(None, digital=True), -9999, 9999, digital=True)
+    core = SimulatorCore(simulator_encoders(digital=True), -9999, 9999, digital=True)
     assert core.command("ALARM 2") == ["A,ALARM,2"]
     assert core.command("PUMP 1") == ["A,PUMP,1"]
     assert core.command("VALVE 1") == ["A,VALVE,1"]

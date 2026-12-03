@@ -56,7 +56,7 @@ Source: the [Capnostream 35 software page](https://www.medtronic.com/en-us/healt
 
    This is saved, so from then on every connection to the Arduino takes the CO2 from the Capnostream. `--capnostream off` turns it off. You can also set it in the desktop app (**Settings > Connection > Capnostream 35**) or in the terminal monitor (key `k`).
 
-5. **Check the sample-line delay.** The gas takes about 2.7 s to reach the Capnostream's sensor, and the app delays the flow by the same amount, so each CO2 value is paired with the flow that carried that gas. **Settings > Diagnostics** shows the CO2 lag: how long after expiration starts the CO2 rises. With the delay right it is about 0.2–0.5 s. If it is larger, raise the delay; if it is negative or zero, lower it. Change it with `--capno-delay 2900`, or in the Capnostream card. A longer FilterLine means a longer delay (Medtronic quotes a 2.95 s typical response time, about 5 s with long tubing).
+5. **Check the sample-line delay.** The gas takes about 2.7 s to reach the Capnostream's sensor, and the app delays the flow by the same amount, so each CO2 value is paired with the flow that carried that gas. **Settings > General > CO2 signal delay** shows the CO2 lag under its field: how long after expiration starts the CO2 rises. With the delay right it is about 0.2–0.5 s. If it is larger, raise the delay; if it is negative or zero, lower it. Change it with `--capno-delay 2900`, or in the Capnostream card. A longer FilterLine means a longer delay (Medtronic quotes a 2.95 s typical response time, about 5 s with long tubing).
 
 ## Trying it without a monitor
 
@@ -90,7 +90,7 @@ co2response --merge-capno study.csv monitor-export.txt --out study-with-co2.csv
 
 - The CO2 waveform, EtCO2 and the alarms come from the Capnostream's CO2.
 - Beside the app's EtCO2 and RR: "Capnostream 38", the monitor's own value. Small differences are normal: the app takes EtCO2 per breath, and the monitor applies its own algorithm.
-- The device line in Diagnostics, and every recording, say `CO2,CAPNOSTREAM35`.
+- The Connected device card (Settings > Connection), and every recording, say `CO2,CAPNOSTREAM35`.
 - If the monitor's data stops for a second: CO2 reads `---` and the medium alarm **CAPNOSTREAM NOT ANSWERING** sounds. The app waits up to 45 s after connecting before this alarm, because the monitor warms up for about 40 s.
 
 ## How it works (`co2response/sources/capnostream.py`)

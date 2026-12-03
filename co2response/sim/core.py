@@ -16,8 +16,6 @@ class Encoders(NamedTuple):
     co2: Callable[[float], float]
     flow: Callable[[float], float]
     pneumo: Callable[[float], float]
-    #: SpO2 % → volts; None = no oximeter, so data lines carry three values
-    spo2: Callable[[float], float] | None = None
 
 
 FIRMWARE_INFO = "I,FW,sim-1.2.0,ADC,SIMULATED,CH,3,VALVE,1,RATE,"
@@ -80,8 +78,6 @@ class SimulatorCore:
             self._rail_high_v if p.flow_disconnected else self._clamp(self.encoders.flow(s.flow_lpm)),
             self._rail_high_v if p.pneumo_disconnected else self._clamp(self.encoders.pneumo(s.pneumo_pa)),
         ]
-        if self.encoders.spo2 is not None:  # an oximeter on the fourth input
-            volts.append(self._clamp(self.encoders.spo2(s.spo2_pct)))
         return self._send(seq, volts, p)
 
     @property
@@ -105,10 +101,7 @@ class SimulatorCore:
         if self.capno_feed is not None:
             self._co2_held = NOT_ANSWERING
         flow = NOT_ANSWERING if p.flow_disconnected or p.pneumo_disconnected else min(FLOW_RANGE_LPM, max(-FLOW_RANGE_LPM, s.flow_lpm))
-        values = [self._co2_held, flow]
-        if self.encoders.spo2 is not None:  # an oximeter is not part of this board: its volts ride along as value 3
-            values += [0.0, self.encoders.spo2(s.spo2_pct)]
-        return values
+        return [self._co2_held, flow]
 
     def _send(self, seq: int, volts: list[float], p, spike_v: tuple[float, ...] = (1.0, 1.0, 1.0)) -> list[str]:
         """One data line, with the spikes and line errors the panel asks for."""
@@ -149,11 +142,7 @@ class SimulatorCore:
             self.valve_to_bag = arg == "1"
             return [f"A,VALVE,{arg}"]
         if name == "INFO":
-            if self.digital:
-                info = DIGITAL_INFO.replace("CH,2", "CH,4") if self.encoders.spo2 is not None else DIGITAL_INFO
-            else:
-                info = FIRMWARE_INFO.replace("CH,3", "CH,4") if self.encoders.spo2 is not None else FIRMWARE_INFO
-            return [info + str(self.rate_hz)]
+            return [(DIGITAL_INFO if self.digital else FIRMWARE_INFO) + str(self.rate_hz)]
         if self.digital and name in ("ALARM", "PUMP", "HEAT"):
             # the alarm LED and buzzer, the sample pump and the flow sensor's heater
             return [f"A,{name},{arg}"] if arg.isdigit() else ["E,UNKNOWN_CMD"]

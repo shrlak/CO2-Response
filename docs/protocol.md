@@ -37,8 +37,8 @@ does; Python's own formatting would round halves to even, so both Python package
 D,<seq>,<t_ms>,<v0>,<v1>,<v2>*<checksum>
 ```
 
-Firmware built with `SPO2_CHANNEL 1` sends a fourth voltage, `<v3>` (a pulse oximeter's analog
-output on A3), and says `CH,4` in its info line. The host reads as many voltages as the line has.
+Older firmware built with `SPO2_CHANNEL 1` sent a fourth voltage, `<v3>`, and said `CH,4` in
+its info line. The host still reads such lines and ignores the fourth value.
 
 | Field | Type | Notes |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ watchdog's timeout in ms; its presence tells the host to send heartbeats, see be
 
 When the ADC does not answer, the firmware also sends an I2C scan, `I,I2C_SCAN,<addresses>`, with
 the addresses that did answer separated by spaces (or `none`). The app shows it in
-Diagnostics and in the hardware check. An ADS1115 answers at 0x48 (ADDR to GND), 0x49 (VDD),
+the hardware check. An ADS1115 answers at 0x48 (ADDR to GND), 0x49 (VDD),
 0x4A (SDA) or 0x4B (SCL).
 
 ### Errors
@@ -169,7 +169,7 @@ line then carries `VALVE,1`.
 - The pin is HIGH only while the subject should breathe from the bag. The valve must be wired so
   that LOW, and no power, mean **room air**.
 - `VALVE 1` is sent by the app at **Start rebreathing** and `VALVE 0` at **End test**, when the
-  stop alarm, the apnea alarm or the low-SpO2 alarm starts, and at an **emergency stop**. The app does this only when
+  stop alarm or the apnea alarm starts, and at an **emergency stop**. The app does this only when
   **Switch the valve from the app** is on (Settings > Alarms); the emergency stop always sends
   `VALVE 0`.
 - The board returns to room air by itself at power-up, at reset, and when the host's heartbeat

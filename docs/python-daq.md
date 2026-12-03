@@ -91,7 +91,7 @@ The three signals go to the first three analog inputs, in this order:
    co2r-daq serve --driver nidaq --device Dev1
    ```
 
-4. In the monitor: **Settings → Connection → Python acquisition → Connect to Python**. Then run **Settings → Diagnostics → Hardware check** and calibrate as usual (the monitor's calibrations work on volts, so the steps are the same as for the Arduino).
+4. In the monitor: **Settings → Connection → Python acquisition → Connect to Python**. Then run **Settings → Connection → Hardware check** and calibrate as usual (the monitor's calibrations work on volts, so the steps are the same as for the Arduino).
 
 Or put the settings in a file and start with `co2r-daq serve --config python/examples/nidaq-usb6001.json`:
 
@@ -165,7 +165,7 @@ The monitor's **RATE** command (Settings → Connection) changes the rate on the
 | `DAQ NOT FOUND: …` alarm on the monitor | The message is the driver's own reason. Check the device name (`co2r-daq list`, NI MAX), the USB cable, and that no other program (NI MAX test panel, LabVIEW, LJLogM) is using the device. |
 | Dashboard cannot connect to `ws://localhost:8765` | Start `co2r-daq serve` first; it prints `serving on ws://…` when ready. Check `--ws-port`. |
 | Lost samples or OVERRUN | Lower `--rate` or `--oversample`, keep the DAQ on a direct USB port, close heavy programs |
-| Noisy readings | Raise `--oversample`, check the common ground and input mode (`RSE` vs `DIFF`), and keep the monitor's spike removal and low-pass filter on (Settings → Display & units) |
+| Noisy readings | Raise `--oversample`, check the common ground and input mode (`RSE` vs `DIFF`), and keep the monitor's spike removal and low-pass filter on (both on by default; `processing.despike` and `processing.filterOn` in settings.json) |
 | Readings off by a constant or a factor | Recalibrate in the monitor: a new DAQ has its own offsets and input impedance |
 
 ## Analysis in Python

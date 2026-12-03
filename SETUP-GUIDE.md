@@ -146,7 +146,6 @@ Use `-e mega` or `-e nano` for those boards. `pio device monitor -b 115200` show
 | `WATCHDOG_TIMEOUT_MS` | 3000 | You want the board's buzzer to wait longer (or 0: no watchdog) when the app's heartbeat stops. |
 | `BUZZER_PIN` | 8 | The buzzer is on another pin (-1: no buzzer; the built-in LED still blinks). |
 | `VALVE_PIN` | 7 | The valve driver is on another pin (-1: no valve output; the app then never offers to switch the valve). |
-| `SPO2_CHANNEL` | 0 | A pulse oximeter's analog output is wired to A3: set it to 1 and the board sends a fourth value. Not together with `PNEUMO_DIFFERENTIAL`, which uses A3. |
 
 ---
 
@@ -236,7 +235,7 @@ Next time, the start screen offers **Reconnect Arduino Uno (COM3)**, which reope
 
 Do this after wiring, after moving the setup, and at the start of each study day.
 
-1. **Run the hardware check.** Go to **Settings → Diagnostics → Hardware check**, choose **10 s**, and press **Run hardware check**. Breathe through the sensors (or leave them running) while it runs. Every row should read **PASS**:
+1. **Run the hardware check.** Go to **Settings → Connection → Hardware check** (it appears under the connected device), choose **10 s**, and press **Run hardware check**. Breathe through the sensors (or leave them running) while it runs. Every row should read **PASS**:
 
    | Check | What PASS means |
    | --- | --- |
@@ -250,7 +249,7 @@ Do this after wiring, after moving the setup, and at the start of each study day
 
 2. **For a new setup, run the 10-minute check once.** It is the acceptance test: under 0.1 % dropped samples over 10 minutes.
 
-3. **Check the flow direction.** In **Settings → Display & units**, turn on **Show raw volts**. Go back to the monitor and breathe in through the circuit. Both flow traces should go **up** (positive) on inspiration. If one goes down, swap that sensor's tubing (P1 and P2), or flip the sign of its gain in **Settings → Calibration**.
+3. **Check the flow direction.** Breathe in through the circuit and watch the monitor (each channel's live voltage is also on its card in **Settings → Calibration**). Both flow traces should go **up** (positive) on inspiration. If one goes down, swap that sensor's tubing (P1 and P2), or flip the sign of its gain in **Settings → Calibration**.
 
 4. **Check that each sensor responds.** Breathe out through the capnograph's sample line and watch the CO2 trace rise; breathe through the flow sensor and pneumotach and watch both flow traces move.
 
@@ -260,24 +259,23 @@ Do this after wiring, after moving the setup, and at the start of each study day
 
 The app converts volts to real units using the numbers in **Settings → Calibration**. Until you calibrate, it uses placeholder values that are almost certainly wrong for your sensors. Calibrate in this order (full details in [docs/calibration.md](docs/calibration.md)):
 
-1. **Barometric pressure.** In **Settings → Display & units**, set the lab's barometric pressure. Pittsburgh is usually near 735 mmHg, not 760; the difference changes every CO2 reading in mmHg by about 3 %.
+1. **Barometric pressure.** In **Settings → General**, set the lab's barometric pressure. Pittsburgh is usually near 735 mmHg, not 760; the difference changes every CO2 reading in mmHg by about 3 %.
 2. **CO2: zero and span.** Calibration card **CO2 → Zero & span**:
    1. Flow room air through the sample line and press **Capture** on point A (0.04 %).
    2. Flow the calibration gas, enter its certified value (for example 5.00 %), and press **Capture** on point B.
    3. Press **Compute line**, check the preview, then **Save calibration**.
-3. **Flow sensor.** With no flow, press **Enter values → Zero now (no flow)**. If you have a reference flowmeter, use **Two-point** or **Multi-point fit** as well. Then **Save calibration**.
+3. **Flow sensor.** With no flow, press **Enter values → Zero now (no flow)**. If you have a reference flowmeter, use **Two-point** as well. Then **Save calibration**.
 4. **Pneumotach.**
    1. **Transducer:** enter the transducer's datasheet scaling under **Enter values**. For example, for an MPXV7002DP (2.5 V at 0 Pa, 1 V per kPa): gain **1000** Pa/V, offset **−2500** Pa.
    2. With no flow, press **Zero now (no flow)**, then **Save calibration**.
    3. **3 L syringe:** on the **3 L syringe** tab, press **Start stroke**, push the syringe fully in with one smooth stroke, press **Stop**, then **Apply** the new k1 and **Save calibration**.
    4. Push the syringe again and confirm VT on the monitor reads about 3000 mL.
-5. **Gas conditions and timing** (only if they apply; **Settings → Display & units**, details in [docs/calibration.md](docs/calibration.md#gas-conditions-and-timing-settings--display--units)):
-   - **CO2 signal delay** for a sidestream analyser. The field's hint shows the delay the monitor measures.
-   - **Report volumes at body conditions (BTPS)**, with the room temperature.
-   - **Bag gas correction** if the bag holds an oxygen-rich mix and the syringe calibration was done in air.
+5. **Gas conditions and timing** (only if they apply; details in [docs/calibration.md](docs/calibration.md#gas-conditions-and-timing)):
+   - **CO2 signal delay** for a sidestream analyser, in **Settings → General**. The field's hint shows the delay the monitor measures.
+   - **BTPS volumes** (`processing.volumeBtps`, with `processing.ambientTempC`) and the **bag gas correction** (`processing.rebreathingGasFactor`, if the bag holds an oxygen-rich mix and the syringe calibration was done in air) are in `settings.json`; change them with the app closed.
 6. **Export a copy.** Press **Export calibration (JSON)** and keep it with your lab notes. Every recording also stores the calibration that was in use.
 
-You can type any calibration in by hand (gain/offset, polynomial, or a lookup table) under **Enter values**.
+You can also type a calibration in by hand (gain and offset) under **Enter values**. Every calibration is a straight line.
 
 ---
 
@@ -290,18 +288,18 @@ You can type any calibration in by hand (gain/offset, polynomial, or a lookup ta
 - [ ] The computer will not sleep: set its power settings to never sleep while plugged in or on battery, and postpone OS updates. The app asks the computer to stay awake while a device is connected (Windows and macOS), but do not rely on that alone.
 - [ ] The header shows **100 Hz · 0 dropped**, and the hardware check passed.
 - [ ] Each calibration card shows today's date (or a recent one you trust). A blue **CALIBRATION** notice names any channel calibrated more than 24 h ago, or never.
-- [ ] The study code is set in **Settings → Data & recordings**. **Never use a name, MRN or date of birth.** If the slope should be normalized for body size, enter the subject's height and weight there too (and age in years); they are cleared when the study code changes.
+- [ ] The study code is set in **Settings → Recordings**. **Never use a name, MRN or date of birth.** If the slope should be normalized for body size, enter the subject's height and weight there too (and age in years); they are cleared when the study code changes.
 - [ ] Alarm limits are set: **Alarm limits** soft key (default: warning at 60 mmHg after 2 breaths; stop at 65 mmHg at once).
 - [ ] If the board has a buzzer: close the app once with the Arduino connected, by ending its process (not with Disconnect), and check that the buzzer sounds within about 3 s. Start the app again.
 - [ ] If the app switches the valve (**Settings → Alarms → Switch the valve from the app**): with nobody on the mouthpiece, press **Start rebreathing** and check the valve goes to the bag, then **Emergency stop** and check it returns to room air. The setting's hint says if the connected board has no valve output.
-- [ ] If an oximeter is connected (**Settings → Display & units → SpO2 channel connected**): the SpO2 tile agrees with the oximeter's own display. If not, correct the scaling and offset there.
+- [ ] A standalone pulse oximeter is on the subject with its low-SpO2 alarm on. The app does not monitor SpO2.
 - [ ] The **Audio armed** soft key is green (it arms by itself when the app finds a sound output), then **Alarm limits → Test alarm**: you see the red banner and hear the high-priority tone, then the medium tone.
 
 ### Recording
 
 Press **● Record**. The header shows **● REC** and a timer. The session file is written to disk every second (in **Documents/CO2-Response/sessions** unless you choose another folder), so a crash loses at most a second.
 
-To start recording automatically whenever the Arduino connects, turn on **Settings → Data & recordings → Start recording when the Arduino connects**. This suits overnight runs.
+To start recording automatically whenever the Arduino connects (for overnight runs), set `"autoRecord": true` in `settings.json` with the app closed.
 
 ### Running a rebreathing test
 
@@ -314,9 +312,9 @@ The keys under the trend tabs run the test and place its markers. Record first: 
 3. Watch EtCO2. At the **warning** (60 mmHg, amber, three pulses) the end is near. At **STOP TEST** (65 mmHg, red, ten pulses) turn the valve back to room air.
 4. **End test** as you turn the valve back. Breaths after this are not fitted. **Emergency stop** does the same at once from any point, and with a valve output it sends the valve to room air even if the app does not normally switch it.
 5. Open the **Ventilatory response** tab: filled points are fitted, rings are the baseline, faint rings are outside the fit (the first 30 s of rebreathing, and after the end), crosses were taken out by hand. **Click a point** to take an erratic breath (a cough, a sigh) out of the fit; click its cross to put it back. The line under the tabs gives slope, r, x-intercept, n and the baseline means.
-6. **Stop rec**, then **Settings → Data & recordings → Export → CO2 response report (.pdf)** for the report.
+6. **Stop rec**, then **Settings → Recordings → Export → CO2 response report (.pdf)** for the report.
 
-**If the app switches the valve** (a valve driver on pin 7 and the setting on), Start rebreathing and End test turn it for you, and the stop alarm, apnea and a low SpO2 turn it back to room air by themselves and end the test. The line beside the keys says where the valve is. Stay ready to turn or remove it by hand: this has not been tested on hardware.
+**If the app switches the valve** (a valve driver on pin 7 and the setting on), Start rebreathing and End test turn it for you, and the stop alarm and apnea turn it back to room air by themselves and end the test. The line beside the keys says where the valve is. Stay ready to turn or remove it by hand: this has not been tested on hardware.
 
 Otherwise the keys only place markers labelled **Baseline**, **Rebreathing** and **End of test**. A marker you place with **M** and label yourself works the same way ("CO2 rebreathing started", "Test ended" …).
 
@@ -327,7 +325,7 @@ Otherwise the keys only place markers labelled **Baseline**, **Rebreathing** and
 | Header | Study code, connection and sample rate, dropped samples, recording timer, alarm status (`ARMED`, `ALARM`, `SILENCED 1:42`, `ALARMS OFF`, `AUDIO OFF`), clock |
 | Alarm strip | The most important alarm: red flashing = high priority, amber = medium (technical), blue = information. "+N more" lists the rest. |
 | CO2 row | Capnogram (yellow, with the warning limit dashed), **EtCO2** (large, with its limits beside it: warning / stop, and low), RR, FiCO2 |
-| Flow row | Flow-sensor waveform (cyan), live flow, peak inspiratory flow, and SpO2 with its low limit when an oximeter is connected |
+| Flow row | Flow-sensor waveform (cyan), live flow, peak inspiratory flow |
 | Pneumotach row | Pneumotach flow (green), VT (with the expired volume under it), MV (the last breath's own: VT × 60 / its length) |
 | Bottom chart | The trend: EtCO2, MV or RR per breath (the drop-down beside **Window**) over 5 min to the whole session, with the warning limit dashed, the stop limit solid, and alarm and event markers. The **Ventilatory response** tab plots each breath's own MV against its EtCO2 (see above). |
 
@@ -352,8 +350,6 @@ A number shows `---` when its sensor has sent no valid data for 2 s.
 | EtCO2 HIGH | medium (amber) with a stop limit set; high (red) without one | EtCO2 above the warning limit (60 mmHg) for the trigger delay | The end of the test is near: get ready to turn the valve |
 | REBREATHING TIME LIMIT | medium | The time limit has passed since the valve was turned | End the test |
 | APNEA | high | No breath detected for 20 s | Check the subject and the airway connection |
-| SpO2 LOW | high | SpO2 below its limit (90 %) for 10 s | Turn the valve to room air; check the subject, then the probe |
-| SpO2: no reading | info (blue) | The SpO2 channel is on but gives no valid value | Check the probe, the wiring to A3 and the scaling |
 | EtCO2 LOW (if set) | medium | EtCO2 below the low limit | Check for a leak, a disconnected sample line, or apnea |
 | DEVICE DISCONNECTED | medium (amber) | USB link lost | Reconnect the cable; the app reconnects on its own |
 | NO DATA FROM DEVICE | medium | Connected, but nothing received for 3 s | Check the Arduino; unplug and replug it |
@@ -376,16 +372,16 @@ Alarms **latch**: after the condition clears, the alarm stays as "resolved" unti
 
 ## 9. After the session
 
-1. Press **■ Stop rec**. The session is finished as **one CSV file**, `co2r_<study code>_<date>-<time>.csv`, in the sessions folder (**Documents/CO2-Response/sessions** by default; **Settings → Data & recordings → Open folder** shows it). It is also listed in **Settings → Data & recordings**.
+1. Press **■ Stop rec**. The session is finished as **one CSV file**, `co2r_<study code>_<date>-<time>.csv`, in the sessions folder (**Documents/CO2-Response/sessions** by default; **Settings → Recordings → Open folder** shows it). It is also listed in **Settings → Recordings**.
 2. Copy the file to the lab's storage.
-3. To look at it again, go to **Settings → Data & recordings → Open**. You get the summary (with the CO2 response), the response plot, zoomable charts and the event list. A breath that should not count (a cough you only noticed afterwards) can still be taken out: click it on the response plot. The file remembers it. Export the whole session, the breath table or the events, for everything or a zoomed time range, or **Replay** it on the monitor.
+3. To look at it again, go to **Settings → Recordings → Open**. You get the summary (with the CO2 response), the response plot, zoomable charts and the event list. A breath that should not count (a cough you only noticed afterwards) can still be taken out: click it on the response plot. The file remembers it. Export the whole session, the breath table or the events, for everything or a zoomed time range, or **Replay** it on the monitor.
 4. For the test report, use **CO2 response report (.pdf)** there, or `python -m co2response --report file.csv`. It has the results, the response plot and a table of every breath saying how it was used.
 5. To analyse it further, open the file in Excel, MATLAB or R, or use `analysis/load_session.py` with Python. The columns and examples are in [docs/data-format.md](docs/data-format.md).
 6. In **Settings → Connection** press **Disconnect**, then unplug the Arduino. (Disconnect tells the board the app is leaving, so its buzzer stays quiet.)
 
-**Old LabChart recordings.** **Settings → Data & recordings → Import** also takes a LabChart (PowerLab) text export (`.txt`: in LabChart, File → Export → Text, with the time column and comments included). It needs a flow channel and a CO2 channel; the app works out the breaths, the response and the report from them. Check the first one against LabChart's own numbers.
+**Old LabChart recordings.** **Settings → Recordings → Import files…** also takes a LabChart (PowerLab) text export (`.txt`: in LabChart, File → Export → Text, with the time column and comments included). It needs a flow channel and a CO2 channel; the app works out the breaths, the response and the report from them. Check the first one against LabChart's own numbers.
 
-**Updates.** Whatever you installed, you can update it from inside the app: in the window, press **Update to v…** in the header bar (it appears when a newer version is out) or **Settings → Display & units → Updates → Check for updates…**; in the terminal monitor, press **`u`**. It downloads the new version while the monitor keeps running, asks, then closes, installs it and opens again. It refuses while a recording is on. The downloaded app (and the downloaded terminal program) also update themselves: every time you close the app it checks for a newer release, downloads it and installs it (a small window shows the progress; **Skip** stops it), so the next start runs the new version, and the old version is kept beside it. To stop the automatic part: **Settings → Display & units → Updates**, or set `CO2R_NO_UPDATE=1` (which also turns off the update button). For a study with a fixed software version, turn it off before the study starts.
+**Updates.** Whatever you installed, you can update it from inside the app: in the window, press **Update to v…** in the header bar (it appears when a newer version is out) or **Settings → General → Updates → Check for updates…**; in the terminal monitor, press **`u`**. It downloads the new version while the monitor keeps running, asks, then closes, installs it and opens again. It refuses while a recording is on. The downloaded app (and the downloaded terminal program) also update themselves: every time you close the app it checks for a newer release, downloads it and installs it (a small window shows the progress; **Skip** stops it), so the next start runs the new version, and the old version is kept beside it. To stop the automatic part: **Settings → Display & units → Updates**, or set `CO2R_NO_UPDATE=1` (which also turns off the update button). For a study with a fixed software version, turn it off before the study starts.
 
 **Capnostream data exported after the study.** If the monitor's CO2 cannot be streamed live, export its data to a text/CSV file after the study and put it together with the Arduino recording: `co2response --merge-capno study.csv monitor-export.txt`. Hold your breath for about 10 s near the start of every study; it lets the program line the two clocks up without guessing. It says how it lined them up and whether it is sure. See [docs/capnostream.md](docs/capnostream.md).
 
@@ -400,19 +396,19 @@ If the app closes or the computer crashes while recording, the file is kept up t
 | `python` is not found, or `pip install` fails | Python not installed or not on PATH | Install Python 3.10+ from python.org (tick **Add python.exe to PATH** on Windows), open a new terminal, and try again |
 | No port in the list | Charge-only USB cable; clone board without its CH340 driver; on Linux, not in `dialout` | Try a data cable. Install the CH340 driver (Windows/macOS). On Linux run `sudo usermod -a -G dialout $USER` and log out and back in. |
 | "… is in use or not allowed" | Another program has the port | Close the Arduino IDE Serial Monitor, another copy of this app, and any other serial program |
-| Connected but nothing arrives; NO DATA alarm | Wrong firmware, wrong baud rate, or the firmware is waiting for the ADC | Check **Settings → Diagnostics → Last raw lines**. If it shows `E,ADC_NOT_FOUND`, see the next rows. Otherwise reflash the firmware and match the baud rate. |
+| Connected but nothing arrives; NO DATA alarm | Wrong firmware, wrong baud rate, or the firmware is waiting for the ADC | Run the **hardware check** (Settings → Connection): its Firmware handshake row says what the board reported. If the ADC is not found, see the next rows. Otherwise reflash the firmware. The Arduino IDE's Serial Monitor at 115200 baud shows the raw lines. |
 | ADC NOT FOUND, I2C scan "none" | The ADS1115 has no power, or SDA/SCL are not connected | Check VDD to 5V, GND to GND, SDA to A4 and SCL to A5 (20/21 on a Mega) |
 | ADC NOT FOUND, I2C scan "0x49" (or 0x4A, 0x4B) | ADDR is not wired to GND | Wire ADDR to GND, or set `ADS_I2C_ADDRESS` in `config.h` to the scanned address and reflash |
 | A number shows `---` and "SIGNAL AT ADC RAIL" | The sensor is unplugged, unpowered, or outputting more than 5 V | Check that sensor's power, ground and signal wire. For CO2, an unplugged capnograph reads 5 V because of the pull-up. |
-| Readings jump around or drift | Missing common ground, long untwisted wires, nearby pumps or heaters | Join all grounds at one point, twist or shield the signal wires, re-route them, and keep **Low-pass filter** on |
+| Readings jump around or drift | Missing common ground, long untwisted wires, nearby pumps or heaters | Join all grounds at one point, twist or shield the signal wires, re-route them, and keep the low-pass filter on (it is on by default) |
 | Flow goes negative when breathing in | Tubing or sensor reversed | Swap P1 and P2, or flip the sign of the gain in **Calibration** |
 | EtCO2 lower than the reference monitor | Barometric pressure left at 760, calibration out of date, or a leak in the sample line | Set the real barometric pressure, redo zero and span, and check the sample line |
 | VT is wrong | Pneumotach not zeroed, or k1 not calibrated | Zero with no flow, then redo the 3 L syringe calibration |
 | Dropped samples above 0.1 % | USB hub, poor cable, or an overloaded computer | Plug in directly, use a short good-quality cable, close heavy programs |
 | No alarm sound | No sound output found (on Linux: PortAudio missing), system volume muted, or sound going to another output | Check the computer's volume and output device (on Linux `sudo apt install libportaudio2`), press **Arm audio**, then **Test alarm** |
-| Cannot find the recording file | It is in the sessions folder, not Downloads | **Settings → Data & recordings → Open folder**, or **Export → Whole session** to save a copy anywhere |
+| Cannot find the recording file | It is in the sessions folder, not Downloads | **Settings → Recordings → Open folder**, or **Export → Whole session** to save a copy anywhere |
 | The Arduino's buzzer sounds | The app's heartbeat stopped for 3 s: the app closed without Disconnect, froze, the computer slept, or the browser tab is in the background | Bring the app back to the front or restart it; the buzzer stops at the next heartbeat. To switch the watchdog off, set `WATCHDOG_TIMEOUT_MS 0` in `config.h` |
-| The response line looks wrong | The markers are missing or misplaced, or erratic breaths are in the fit | Check the markers in **Data & recordings → Event markers** (labels can be edited). Click erratic breaths in the plot to take them out. The first seconds left out are set by **Leave out the start of rebreathing**, and the calibration at the start by **Calibration at the start** (breaths and seconds) |
+| The response line looks wrong | The markers are missing or misplaced, or erratic breaths are in the fit | Check the markers on the trend and in the session's event list (**Settings → Recordings → Open**). Click erratic breaths in the plot to take them out. The first seconds left out (`test.responseSkipSec`) and the calibration at the start (`test.calibrationBreaths`, `test.calibrationSec`) are in `settings.json` |
 | The computer went to sleep | OS power settings | Set the computer to never sleep, and keep it on mains through an isolator or on battery as your safety plan allows |
 
-Still stuck? **Settings → Diagnostics** shows the last raw lines from the Arduino and the session log. **Save session log** in **Data & recordings** saves it to share.
+Still stuck? Run the hardware check and press **Save report (.txt)** to share it. Every recording's `event` column also logs connections, device errors and alarms.

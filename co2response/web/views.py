@@ -190,7 +190,7 @@ def install_alarm_actions(app: "WebApp") -> None:
 # ------------------------------------------------------------------ the monitor screen
 
 
-TILE_IDS = ("etco2", "rr", "flow", "spo2", "vt", "mv")
+TILE_IDS = ("etco2", "rr", "flow", "vt", "mv")
 #: what the trend tab can plot against time: setting value → (tab text, caption)
 SERIES = {"etco2": ("EtCO2 trend", "EtCO2"), "mv": ("MV trend", "MV of each breath (L/min)"), "rr": ("RR trend", "RR (/min)")}
 
@@ -242,10 +242,10 @@ class MonitorView:
         if single:
             # one flow sensor: VT and MV are computed from the Flow waveform. EtCO2 and MV, the two
             # values that matter most, are the two big tiles at the top
-            nums = {"co2": slots("etco2", "mv"), "flow": slots("flow", "rr", "vt", "spo2")}
+            nums = {"co2": slots("etco2", "mv"), "flow": slots("flow", "rr", "vt")}
             layout = (("co2", "CO2", "mmHg"), ("flow", "Flow", "L/min"))
         else:
-            nums = {"co2": slots("etco2", "mv"), "flow": slots("flow", "rr", "spo2"), "pneumo": slots("vt")}
+            nums = {"co2": slots("etco2", "mv"), "flow": slots("flow", "rr"), "pneumo": slots("vt")}
             layout = (("co2", "CO2", "mmHg"), ("flow", "Flow", "L/min"), ("pneumo", "Pneumotach", "L/min"))
         rows = "".join(f'<section class="row {cid}" id="row-{cid}">{wave_html(cid, label, unit)}{nums[cid]}</section>' for cid, label, unit in layout)
         trend = (
@@ -355,13 +355,6 @@ class MonitorView:
         def lim(v):
             return "off" if v is None else fmt(disp(v), digits)
 
-        idx = {cid: int(s.channels["channels"][cid]["index"]) for cid in ("co2", "flow", "pneumo")}
-
-        def raw(cid):
-            i = idx[cid]
-            v = n.volts[i] if i < len(n.volts) else math.nan
-            return (f"{v:.2f} raw" if s.hardware == "digital" else f"{v:.4f} V") if st.show_raw_volts and math.isfinite(v) else ""
-
         def sv(stale, v, d=0):
             return "---" if stale else fmt(v, d)
 
@@ -379,29 +372,15 @@ class MonitorView:
                 limits=(lim(st.alarms.high_mm_hg) + (f" / {lim(st.alarms.stop_mm_hg)}" if st.alarms.stop_mm_hg is not None else ""), lim(st.alarms.low_mm_hg)),
                 qualifier=("no CO2 signal" if sc["co2"] else f"last breath left out ({n.rejected.split(':')[0]})" if n.rejected else f"median 3 br: {fmt(disp(n.etco2_median), digits)}")
                 + (f" · Capnostream {fmt(disp(s.capno['etco2']), digits)}" if s.capno and "etco2" in s.capno else ""),
-                raw=raw("co2"),
             ),
             "rr": tile_html("rr", "RR", "/min", fmt(n.rr, 1), alarm="high" if apnea else None, flash=bool(apnea and not apnea.acknowledged and not s.alarms_off), qualifier="no breath detected" if n.rr != n.rr and s.status == "connected" else ""),
-            "flow": tile_html("flow", "Flow", "L/min", sv(sc["flow"], n.flow), stale=sc["flow"], raw=raw("flow")),
+            "flow": tile_html("flow", "Flow", "L/min", sv(sc["flow"], n.flow), stale=sc["flow"]),
             "vt": tile_html(
-                "vt", "VT", "mL", sv(sc["pneumo"], n.vt), stale=sc["pneumo"], raw=raw("pneumo"),
+                "vt", "VT", "mL", sv(sc["pneumo"], n.vt), stale=sc["pneumo"],
                 qualifier="" if sc["pneumo"] else (f"exp {fmt(n.vte)} mL" if math.isfinite(n.vte) else "") + ("" if s.single_flow else f" · flow {fmt(n.pneumo_flow)} L/min"),
             ),  # fmt: skip
             "mv": tile_html("mv", "MV", "L/min", sv(sc["pneumo"], n.mv, 1), big=True, stale=sc["pneumo"], qualifier="" if sc["pneumo"] else "this breath: VT × 60 / its length"),
         }
-        # the oximeter's tile is there only while the SpO2 channel is switched on
-        o = st.spo2
-        low_sat = next((a for a in s.alarms if a.id == "spo2Low" and a.state == "active"), None)
-        no_sat = not math.isfinite(n.spo2)
-        tiles["spo2"] = (
-            tile_html(
-                "spo2", "SpO2", "%", "---" if no_sat else fmt(n.spo2), stale=no_sat, alarm="high" if low_sat else None,
-                flash=bool(low_sat and not low_sat.acknowledged and not s.alarms_off), limits=("", fmt(o.low_pct) if o.low_pct > 0 else "off"),
-                qualifier="no reading" if no_sat and s.status == "connected" else "",
-            )
-            if o.enabled
-            else ""
-        )  # fmt: skip
         for k, h in tiles.items():
             set_html(f"t-{k}", h)
 

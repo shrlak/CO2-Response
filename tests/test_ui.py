@@ -186,7 +186,7 @@ def test_two_point_capture_computes_a_line_from_live_readings(win):
 
     zs.findChildren(CaptureButton)[0].click()
     advance(win, 2.2)
-    assert zs.pts[0]["volts"] == zs.pts[0]["volts"]  # captured (not NaN)
+    assert card.model.pts[0]["volts"] == card.model.pts[0]["volts"]  # captured (not NaN)
     zs._set(1, "volts", 3.25)
     zs.compute.click()
     assert zs.result.text().startswith("Line through 2 points")
@@ -235,11 +235,15 @@ def test_record_import_review(win, tmp_path):
     assert e.snapshot().source_kind == "replay"
 
 
-def test_hardware_check_from_the_diagnostics_page(win):
+def test_hardware_check_from_the_connection_page(win):
+    win.open_settings("connection")
+    page = win.settings_screen.pages["connection"]
+    page.refresh(win.engine.snapshot(), force=True)
+    assert not page.check.isVisibleTo(page)  # nothing to check until a device is connected
     win.engine.connect("simulator")
     advance(win, 2)
-    win.open_settings("diagnostics")
-    hc = win.settings_screen.pages["diagnostics"].check
+    hc = page.check
+    assert hc.isVisibleTo(page)
     hc.run_btn.click()
     advance(win, 11)
     assert hc.verdict.isVisible()
@@ -261,7 +265,7 @@ def test_every_screen_paints_in_both_themes(win):
         win.monitor.trend.tabs.button(1).click()
         advance(win, 1)
         win.grab()
-        for tab in ("connection", "calibration", "alarms", "display", "data", "diagnostics"):
+        for tab in ("connection", "calibration", "alarms", "data", "display"):
             win.open_settings(tab)
             advance(win, 0.3)
             win.grab()
@@ -408,11 +412,6 @@ def test_settings_forms_come_from_the_shared_field_lists(win):
     win.open_settings("display")
     proc = win.settings_screen.pages["display"].proc_form
     assert set(proc.controls) == {f.name for f in PROCESSING_FIELDS}
-    proc.controls["deadband"].setText("0.1")  # shown in L/s, stored in L/min
-    proc.controls["deadband"]._commit()
-    assert e.settings.processing.deadband_lpm == pytest.approx(6)
-    proc.controls["btps"].setChecked(True)
-    assert e.settings.processing.volume_btps and e.pipeline.flow_factor > 1.05
     proc.controls["co2delay"].setText("800")
     proc.controls["co2delay"]._commit()
     assert e.pipeline.co2_delay_sec == pytest.approx(0.8)
@@ -526,36 +525,6 @@ def test_a_whole_simulated_test_from_the_panel_fills_the_trends_and_the_response
     stats = {st.k.text(): st.v.text() for st in win.review.findChildren(Stat)}
     assert stats["CO2 RESPONSE"].startswith("slope 0.")
     win.grab()
-
-
-def test_spo2_tile_appears_with_the_channel_and_alarms_when_low(win):
-    from co2response.forms import SPO2_FIELDS
-
-    m, e = win.monitor, win.engine
-    e.connect("simulator")
-    advance(win, 3)
-    assert not m.tiles["spo2"].isVisible()
-    win.open_settings("display")
-    form = win.settings_screen.pages["display"].spo2_form
-    assert set(form.controls) == {f.name for f in SPO2_FIELDS}
-    assert not form.controls["spo2low"].isVisibleTo(form)  # the scaling and limits show once it is on
-    form.controls["spo2on"].setChecked(True)
-    assert e.settings.spo2.enabled and form.controls["spo2low"].isVisibleTo(form)
-    form.controls["spo2low"].setText("95")
-    form.controls["spo2low"]._commit()
-    form.controls["spo2delay"].setText("2")
-    form.controls["spo2delay"]._commit()
-    win.show_monitor()
-    advance(win, 4)
-    t = m.tiles["spo2"]
-    assert t.isVisible() and t.value == "98" and t.limits == ("", "95") and t.alarm is None
-    e.set_sim(spo2=91)
-    advance(win, 14)
-    assert t.value == "91" and t.alarm == "high" and "SpO2 LOW 9" in win.strip.msg.text()
-    win.grab()
-    e.update_settings(spo2=dataclasses.replace(e.settings.spo2, enabled=False))
-    advance(win, 1)
-    assert not t.isVisible()
 
 
 def test_emergency_stop_key_ends_the_test(win):

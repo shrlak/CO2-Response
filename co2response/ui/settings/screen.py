@@ -19,16 +19,14 @@ from ..widgets import button, label, scroll_page
 from .calibration import CalibrationPage
 from .connection import ConnectionPage
 from .data import DataPage
-from .diagnostics import DiagnosticsPage
 from .display import AlarmsPage, DisplayPage
 
 TABS = [
     ("connection", "Connection"),
     ("calibration", "Calibration"),
     ("alarms", "Alarms"),
-    ("display", "Display & units"),
-    ("data", "Data & recordings"),
-    ("diagnostics", "Diagnostics"),
+    ("data", "Recordings"),
+    ("display", "General"),
 ]
 
 
@@ -73,9 +71,8 @@ class SettingsScreen(QWidget):
             "alarms": AlarmsPage(engine, window),
             "display": DisplayPage(engine, window),
             "data": DataPage(engine, window),
-            "diagnostics": DiagnosticsPage(engine, window),
         }
-        widths = {"alarms": 760, "display": 800}
+        widths = {"alarms": 760, "display": 760, "data": 1000}
         for key, _ in TABS:
             self.stack.addWidget(scroll_page(self.pages[key], widths.get(key)))
         self.group.idClicked.connect(self._select_index)

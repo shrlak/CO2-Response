@@ -139,7 +139,7 @@ def on_screen(w) -> bool:
     return True
 
 
-TILES = ("etco2", "mv", "rr", "flow", "spo2", "vt", "vt2")
+TILES = ("etco2", "mv", "rr", "flow", "vt", "vt2")
 
 
 def draw_tiles(tiles: dict[str, Tile], s: Snapshot, flash: bool, single: bool) -> None:
@@ -181,10 +181,9 @@ def draw_tiles(tiles: dict[str, Tile], s: Snapshot, flash: bool, single: bool) -
     for k in ("vt", "vt2"):
         tiles[k].set(vt, "VT mL", note=vt_note)
     tiles["mv"].set(mv, "MV L/min", note="this breath")
-    tiles["spo2"].set(fmt(n.spo2), "SpO2 %", note=f"low {fmt(st.spo2.low_pct)}" if st.spo2.low_pct > 0 else "")
     shown = {k: t for k, t in tiles.items() if on_screen(t)}
     # EtCO2 and MV, the two values that matter most, in the largest digits that fit both; the
-    # others (RR, Flow, VT, SpO2) one size together, never larger than those
+    # others (RR, Flow, VT) one size together, never larger than those
     top = min((t.fit_size() for k, t in shown.items() if k in ("etco2", "mv")), default=0.0)
     rest = min((t.fit_size() for k, t in shown.items() if k not in ("etco2", "mv")), default=top)
     rest = min(rest, top)
@@ -538,7 +537,7 @@ class MonitorApp(App):
     PicTile { width: 1fr; height: 100%; }
     PicGraph { height: 5fr; min-height: 14; }
     #t-etco2, #t-rr { border-title-color: #ffd60a; }
-    #t-flow, #t-vt, #t-mv, #t-spo2 { border-title-color: #33d1f5; }
+    #t-flow, #t-vt, #t-mv { border-title-color: #33d1f5; }
     #t-vt2 { border-title-color: #57e389; }
     #graph { height: 5fr; min-height: 14; border: round #333333; border-title-color: #ffd60a; border-subtitle-color: #8b949e; }
     """
@@ -636,7 +635,6 @@ class MonitorApp(App):
                 with Horizontal(classes="nums"):
                     yield T("Flow L/min", COLOR["flow"], id="t-flow")
                     yield T("RR /min", COLOR["co2"], id="t-rr")
-                    yield T("SpO2 %", "white", id="t-spo2")
                     yield T("VT mL", COLOR["flow"], id="t-vt")
             with Horizontal(id="row-pneumo", classes="row"):
                 yield W("pneumo", "Pneumotach L/min", id="w-pneumo")
@@ -658,7 +656,7 @@ class MonitorApp(App):
         self.w_test = self.query_one(TestBar)
         self.w_tiles: dict[str, Any] = {k: self.query_one(f"#t-{k}") for k in TILES}  # Tile or PicTile
         self.w_graph: Any = self.query_one("#graph")  # GraphPanel or PicGraph
-        self._layout: tuple | None = None
+        self._layout: bool | None = None
         self.w_waves: dict[str, Any] = {cid: self.query_one(f"#w-{cid}") for cid in ("co2", "flow", "pneumo")}  # WavePanel or PicWave
         e = self.engine
         recovered = e.init()
@@ -741,23 +739,22 @@ class MonitorApp(App):
         self.w_status.draw(s, e)
         self.w_alarms.draw(s, flash)
         self.w_test.draw(s, e)
-        self._arrange(s.single_flow, s.settings.spo2.enabled)
+        self._arrange(s.single_flow)
         draw_tiles(self.w_tiles, s, flash, s.single_flow)
         self.w_graph.draw(s, e, self.graph_mode)
         self._scales = s
 
-    def _arrange(self, single: bool, spo2: bool) -> None:
+    def _arrange(self, single: bool) -> None:
         """One flow sensor: Flow, VT and MV beside the flow waveform, which takes the
         pneumotach's row too. The ADC board: VT and MV beside the pneumotach."""
-        if (single, spo2) == self._layout:
+        if single == self._layout:
             return
-        self._layout = (single, spo2)
+        self._layout = single
         t = self.w_tiles
         row = self.query_one("#row-pneumo")
         row.display = not single
         self.w_waves["pneumo"].display = not single
         t["vt"].display = single
-        t["spo2"].display = spo2
         self.query_one("#row-flow").styles.height = "13fr" if single else "10fr"
 
     def _frame(self) -> None:

@@ -40,7 +40,7 @@ import numpy as np
 from ..processing.co2 import mmhg_to_pct
 from ..processing.metrics import minute_ventilation, respiratory_rate
 from ..processing.pipeline import Pipeline
-from ..settings import ProcessingOptions, Spo2Settings, from_dict
+from ..settings import ProcessingOptions, from_dict
 from ..sources.capnostream import ALIASES, CAPNO_RATE_HZ, to_mmhg
 from .session_file import BreathCells, ParsedSession, SessionMeta, clean_text, format_header, format_row, session_markers
 
@@ -548,7 +548,6 @@ def merge_capnostream_export(
     if session.channels is None:
         raise ValueError("This session has no channel settings, so it cannot be processed again.")
     opts = from_dict(ProcessingOptions, _json(session.meta.get("processing")))
-    spo2 = from_dict(Spo2Settings, _json(session.meta.get("spo2"))) if session.meta.get("spo2") else None
     exp = parse_capnostream_export(export_text, fields, units, interval_s=1.0, barometric_mm_hg=opts.barometric_mm_hg)
     warnings = list(exp.notes)
     flow_delay = opts.co2_delay_ms / 1000
@@ -607,7 +606,7 @@ def merge_capnostream_export(
     elif coverage < 0.98:
         warnings.append(f"The monitor's data covers {coverage * 100:.0f} % of the recording; the rest has no CO2.")
 
-    text = _build_session(session, opts, spo2, exp, co2_mmhg, L, margin, method, r, app_version)
+    text = _build_session(session, opts, exp, co2_mmhg, L, margin, method, r, app_version)
     return CapnoMergeResult(text, exp.kind, L, method, r, coverage, warnings)
 
 
@@ -623,7 +622,7 @@ _DROP = ("BREATH_REJECTED", "BREATH_EXCLUDED", "BREATH_INCLUDED", "MARK", "MARK_
 
 
 def _build_session(
-    s: ParsedSession, opts: ProcessingOptions, spo2: Spo2Settings | None, exp: CapnoExport, co2_mmhg: np.ndarray, L: float, margin: float, method: str, r: float, app_version: str
+    s: ParsedSession, opts: ProcessingOptions, exp: CapnoExport, co2_mmhg: np.ndarray, L: float, margin: float, method: str, r: float, app_version: str
 ) -> str:
     from ..channels import clone_channels
 
@@ -658,14 +657,13 @@ def _build_session(
         processing=new,
         alarm_settings=_json(s.meta.get("alarm_settings")) or None,
         test=_json(s.meta.get("test")) or None,
-        spo2=spo2 if s.meta.get("spo2") else None,
     )
     head = format_header(meta)
     extra = [f"# capnostream_export,{exp.kind}", f"# capno_shift_s,{L:.3f}", f"# capno_alignment,{method}" + (f" r={r:.2f}" if math.isfinite(r) else "")]
     head = re.sub(r"\n(?=time_s,)", "\n" + "\n".join(extra) + "\n", head, count=1)
     out = [head]
 
-    pipe = Pipeline(ch, new, spo2)
+    pipe = Pipeline(ch, new)
     marks = session_markers(s.events)
     others = [(e.time_s, e.text) for e in s.events if not e.text.startswith(_DROP)]
     pending_src = sorted([(t, f"MARK {label}") for t, label in marks] + others, key=lambda p: p[0])
@@ -709,7 +707,7 @@ def _build_session(
             if b.quality == "ok":
                 good.append(b)
             cells = BreathCells(n_breath, b.etco2, fico2, respiratory_rate(good), b.vt_ml, minute_ventilation(good, b.t_end), b.peak_insp_lpm, b.quality, b.period_sec, b.vte_ml)
-        out.append(format_row(ts, started + ts * 1000, pr.t_ms, pr.seq, pr.volts, pr.co2_mmhg, pr.co2_pct, pr.flow_lpm, pr.pneumo_pa, pr.pneumo_lpm, cells, list(pending), pr.spo2))
+        out.append(format_row(ts, started + ts * 1000, pr.t_ms, pr.seq, pr.volts, pr.co2_mmhg, pr.co2_pct, pr.flow_lpm, pr.pneumo_pa, pr.pneumo_lpm, cells, list(pending)))
         pending.clear()
         k += 1
 

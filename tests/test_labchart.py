@@ -64,7 +64,7 @@ def test_recognises_and_parses_a_labchart_export(sample):
     assert len(d.t) == sample.n and d.t[0] == 0 and d.t[-1] == pytest.approx(sample.time_s[-1] - sample.time_s[0], abs=0.01)
     assert [label for _, label in d.comments] == ["Baseline", "CO2 rebreathing started", "End of test"]
     # the airway CO2, not the transcutaneous one; SAT is the oximeter
-    assert pick_channels(d) == {"flow": 0, "co2": 1, "spo2": 2}
+    assert pick_channels(d) == {"flow": 0, "co2": 1}  # an oximeter (SAT) channel is left out
     assert abs(d.started_ms - 1_793_854_800_000) < 2000  # 2026-11-05 05:00 UTC, from the Excel date
 
 
@@ -97,11 +97,11 @@ def test_units_signs_and_blocks(sample, kw):
     assert s.duration_s == pytest.approx(sample.duration_s - float(sample.time_s[0]), abs=0.2)
 
 
-def test_a_fast_recording_is_averaged_down_and_an_oximeter_channel_is_kept(sample):
+def test_a_fast_recording_is_averaged_down_and_an_oximeter_channel_is_left_out(sample):
     s = parse_session_text(labchart_to_session(export(sample, rate_factor=4, sat=True)))  # 400 Hz
     assert "400 Hz averaged to 100 Hz" in s.meta["source"] and s.meta["rate_hz"] == "100"
     assert abs(s.n - sample.n) <= 4 and clean_breaths(s)[8].vt == pytest.approx(clean_breaths(sample)[8].vt, rel=0.04)
-    assert s.has_spo2 and float(np.nanmin(s.spo2)) == pytest.approx(97.5, abs=0.1) and '"enabled":true' in s.meta["spo2"]
+    assert "spo2" not in s.meta and not np.isfinite(s.spo2).any()
 
 
 def test_an_export_without_flow_or_co2_says_what_it_found():
