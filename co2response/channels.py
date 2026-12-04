@@ -9,12 +9,9 @@ There are two boards, and so two bundled configurations:
 - ``config/channels.json``: the earlier board, an ADS1115 reading three analog sensors
   (capnograph, flow sensor, pneumotach) and sending volts.
 
-The configuration is a plain JSON document so it can be edited by hand. A calibration
-is one of:
-
-- ``{"type": "linear", "gain": g, "offset": o}``       value = g·V + o
-- ``{"type": "polynomial", "coeffs": [c0, c1, …]}``    value = c0 + c1·V + c2·V² + …
-- ``{"type": "table", "points": [[V, value], …]}``     piecewise-linear lookup
+The configuration is a plain JSON document so it can be edited by hand. Every
+calibration is a straight line, ``{"type": "linear", "gain": g, "offset": o}``:
+value = g·V + o (then minus the channel's ``zeroOffset``).
 """
 
 from __future__ import annotations
@@ -48,22 +45,10 @@ def validate_channels(c) -> dict:
         cal = ch.get("calibration")
         if not isinstance(cal, dict):
             raise ValueError(f'Channel "{cid}" has no calibration.')
-        kind = cal.get("type")
-        if kind == "linear":
-            if not is_num(cal.get("gain")) or not is_num(cal.get("offset")):
-                raise ValueError(f'Channel "{cid}": gain and offset must be numbers.')
-        elif kind == "polynomial":
-            coeffs = cal.get("coeffs")
-            if not isinstance(coeffs, list) or not coeffs or not all(is_num(x) for x in coeffs):
-                raise ValueError(f'Channel "{cid}": coefficients must be numbers.')
-        elif kind == "table":
-            pts = cal.get("points")
-            if not isinstance(pts, list) or len(pts) < 2:
-                raise ValueError(f'Channel "{cid}": a table needs at least 2 points.')
-            if not all(isinstance(p, list) and len(p) == 2 and all(is_num(v) for v in p) for p in pts):
-                raise ValueError(f'Channel "{cid}": table points must be [volts, value] pairs.')
-        else:
-            raise ValueError(f'Channel "{cid}": unknown calibration type.')
+        if cal.get("type") != "linear":
+            raise ValueError(f'Channel "{cid}": only a linear calibration (gain and offset) is supported.')
+        if not is_num(cal.get("gain")) or not is_num(cal.get("offset")):
+            raise ValueError(f'Channel "{cid}": gain and offset must be numbers.')
         if not is_num(ch.get("index")):
             raise ValueError(f'Channel "{cid}": index must be a number.')
         if not is_num(ch.get("zeroOffset")):

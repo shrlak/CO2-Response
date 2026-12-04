@@ -275,11 +275,6 @@ def analyze_session(s: ParsedSession, file_name: str = "") -> Analysis:
         if len(cf):
             add("quality", "CO2 min", float(cf.min()), "mmHg")
             add("quality", "CO2 max", float(cf.max()), "mmHg")
-    if s.has_spo2:
-        sp = np.asarray(s.spo2, float)
-        sp = sp[np.isfinite(sp)]
-        if len(sp):
-            add("quality", "SpO2 lowest", float(sp.min()), "%")
 
     # ---- per breath, from the samples
     res = session_response(s)

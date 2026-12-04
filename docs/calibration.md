@@ -3,26 +3,26 @@
 Every sensor conversion lives in the monitor app, so recalibrating never means reflashing. Open **Settings > Calibration**. Each channel has a card with:
 
 - **Live readout:** raw volts, the calibrated value using the settings you are editing (marked "Preview (unsaved)"), and a third value (CO2 in mmHg, pneumotach flow, or the flow sensor's saved value).
-- **Methods:** Enter values, Zero & span / Two-point, Multi-point fit, and (pneumotach) 3 L syringe.
+- **Methods:** Enter values, Zero & span / Two-point, and (pneumotach) 3 L syringe.
 - **Save calibration / Discard changes / Load defaults.** Nothing on the monitor changes until you save. Saved calibrations get a timestamp, stay on this computer, and are written into the header of every recording.
 
-**Calibration age.** While a real device is connected, a blue notice says which channels were calibrated more than 24 hours ago, or never (still on the default values). The limit is **Calibration reminder after** in **Settings > Alarms**; 0 turns it off. A stale calibration at the start of a recording is also written into the file (`CALIBRATION_STALE`), and the test report lists when each channel was calibrated. If a calibration cannot be saved to disk, a **SETTINGS NOT SAVED** notice says so: the calibration is in use, but only until the app closes.
+**Calibration age.** While a real device is connected, a blue notice says which channels were calibrated more than 24 hours ago, or never (still on the default values). The limit is `alarms.calibrationMaxAgeH` in `settings.json`; 0 turns it off. A stale calibration at the start of a recording is also written into the file (`CALIBRATION_STALE`), and the test report lists when each channel was calibrated. If a calibration cannot be saved to disk, a **SETTINGS NOT SAVED** notice says so: the calibration is in use, but only until the app closes.
 
 Use **Export calibration (JSON)** to keep a copy with your lab notes, and **Import calibration…** to load it on another computer. **Reset all to defaults** returns to `co2response/config/channels.json`.
 
-## Calibration models
+## The calibration line
 
-| Type | Formula | When to use |
-| --- | --- | --- |
-| Linear | value = gain × V + offset | Most sensors with a linear analog output |
-| Polynomial | value = c0 + c1·V + c2·V² + … | Mildly non-linear sensors (fit from several points) |
-| Lookup table | straight lines between (V, value) points | Datasheet tables, or strongly non-linear sensors |
+Every channel's calibration is a straight line:
 
-A **zero offset** is subtracted after the calibration. The pneumotach adds a **flow model**: flow (L/min) = k1·ΔP + k2·ΔP·|ΔP|, with ΔP in Pa.
+value = gain × V + offset, then minus the **zero offset**
+
+The pneumotach adds a **flow model**: flow (L/min) = k1·ΔP + k2·ΔP·|ΔP|, with ΔP in Pa (k2 = 0 for a linear, Fleisch-type pneumotach).
+
+The sensors in this build (the SprintIR-R, the SFM3300 and a linear pressure transducer) are linear over the range a test uses, so a line through two good reference points is all the calibration needs. Earlier versions also offered polynomial and lookup-table calibrations and a multi-point fit; they were removed to keep the screen simple. A saved `channels.json` with one of those is not loaded (the app starts from the defaults), and a session file that carries one replays with the app's own calibration.
 
 ## Entering values by hand
 
-Pick **Enter values**, choose the type, and type the numbers (for example gain and offset from the sensor datasheet). Values commit when you press Enter or leave the field. For a polynomial, type the coefficients lowest order first, separated by commas. For a table, edit the rows, use **Capture V** to fill a row's voltage from the live signal, and **Add point** for more rows.
+Pick **Enter values** and type the gain and offset (for example from the sensor datasheet). Values commit when you press Enter or leave the field.
 
 ## CO2: zero and span
 
@@ -33,17 +33,16 @@ Pick **Enter values**, choose the type, and type the numbers (for example gain a
 
 You can type the volts by hand instead of capturing. To re-zero quickly between spans, use **Enter values > Zero now on room air**.
 
-The monitor shows CO2 in mmHg using P_CO2 = F_CO2/100 × (P_B − P_H2O). Set the lab's barometric pressure in **Display & units** (Pittsburgh is usually near 735 mmHg, not 760); turn on water-vapor correction for BTPS.
+The monitor shows CO2 in mmHg using P_CO2 = F_CO2/100 × (P_B − P_H2O). Set the lab's barometric pressure in **Settings > General** (Pittsburgh is usually near 735 mmHg, not 760). The water-vapor correction is `processing.waterVapor` in `settings.json`.
 
-## Flow sensor: two-point or multi-point
+## Flow sensor: two-point
 
 - **Zero:** with no flow, **Enter values > Zero now (no flow)**.
 - **Two-point:** capture no flow and one known flow from a reference flowmeter.
-- **Multi-point fit:** capture three or more flows across the range, then **Fit line**, **Fit quadratic** or **Use as lookup table**. The result line reports the largest error at your reference points.
 
 ## Pneumotach
 
-1. **Transducer (volts → Pa).** Use the transducer datasheet (Enter values) or a manometer with the two-point or multi-point methods.
+1. **Transducer (volts → Pa).** Use the transducer datasheet (Enter values) or a manometer with the two-point method.
 2. **Zero:** with no flow, **Enter values > Zero now (no flow)**, then save.
 3. **Flow constant with the 3 L syringe** (**3 L syringe** tab):
    1. Connect the syringe with the plunger fully out.
@@ -52,9 +51,9 @@ The monitor shows CO2 in mmHg using P_CO2 = F_CO2/100 × (P_B − P_H2O). Set th
    4. Press **Apply**, **Save calibration**, and push again to confirm the volume reads correctly.
 4. Check VT on the monitor: a 3 L stroke should read about 3000 mL.
 
-## Gas conditions and timing (Settings > Display & units)
+## Gas conditions and timing
 
-These change how the pneumotach's flow becomes the reported volumes. All three are off (or neutral) by default, are written into every recording's header, and never touch the raw volts.
+These change how the pneumotach's flow becomes the reported volumes. All three are off (or neutral) by default, are written into every recording's header, and never touch the raw volts. The CO2 signal delay is in **Settings > General**; BTPS (`processing.volumeBtps`, `processing.ambientTempC`) and the bag gas correction (`processing.rebreathingGasFactor`) are in `settings.json`.
 
 | Setting | What it does | When to use it |
 | --- | --- | --- |
@@ -64,11 +63,7 @@ These change how the pneumotach's flow becomes the reported volumes. All three a
 
 **Measuring the CO2 delay.** The field's hint shows what the monitor measures now: how long after expiration begins the CO2 rises (median of the last 10 breaths). Dead-space washout alone takes 0.1 to 0.3 s. If the hint says more, enter the excess as the delay; the hint then falls back to the washout time. For a direct bench measurement, switch the gas at the sample port (room air to calibration gas) and time the step against the flow signal.
 
-**Checking the pneumotach zero while it runs.** The VT tile shows the expired volume beside the inspired one ("exp 497 mL"). They should match. If they differ by more than 20 % over 5 breaths (**Volume mismatch notice** in Settings > Alarms), a blue notice says so: look for a leak at the mouthpiece or mask, or re-zero the pneumotach.
-
-## SpO2 (optional)
-
-The oximeter channel has no calibration card: it is a safety signal, not a measurement the test reports. **Settings > Display & units > SpO2** takes the analog output's scaling (SpO2 % = scaling × volts + offset, from the oximeter's manual; often 1 V = 100 %). Check it against the oximeter's own display before each session.
+**Checking the pneumotach zero while it runs.** The VT tile shows the expired volume beside the inspired one ("exp 497 mL"). They should match. If they differ by more than 20 % over 5 breaths (`alarms.leakPct` in `settings.json`), a blue notice says so: look for a leak at the mouthpiece or mask, or re-zero the pneumotach.
 
 ## Where calibrations are stored
 

@@ -7,8 +7,6 @@ from co2response.channels import DEFAULT_CHANNELS, clone_channels
 from co2response.processing.breath import BreathDetector, BreathOptions
 from co2response.processing.calibration import (
     apply_calibration,
-    fit_polynomial,
-    interpolate_table,
     invert_calibration,
     pneumo_flow,
     syringe_k,
@@ -43,19 +41,13 @@ approx = pytest.approx
 # ------------------------------------------------------------------ calibration
 
 
-def test_applies_linear_polynomial_and_table_calibrations():
+def test_applies_a_linear_calibration():
     assert apply_calibration({"type": "linear", "gain": 2, "offset": -1}, 3) == 5
-    assert apply_calibration({"type": "polynomial", "coeffs": [1, 2, 3]}, 2) == 1 + 4 + 12
-    pts = [[0, 0], [1, 10], [3, 50]]
-    assert apply_calibration({"type": "table", "points": pts}, 2) == 30
-    assert interpolate_table(pts, -1) == -10  # extrapolates the first segment
-    assert interpolate_table(pts, 4) == 70  # and the last
 
 
-def test_inverts_calibrations():
+def test_inverts_a_linear_calibration():
     assert invert_calibration({"type": "linear", "gain": 40, "offset": -100}, 20) == approx(3)
-    poly = {"type": "polynomial", "coeffs": [0, 1, 0.5]}
-    assert apply_calibration(poly, invert_calibration(poly, 4, 0, 5)) == approx(4, abs=1e-6)
+    assert math.isnan(invert_calibration({"type": "linear", "gain": 0, "offset": 1}, 2))
 
 
 def test_builds_a_line_from_zero_and_span_readings():
@@ -65,14 +57,6 @@ def test_builds_a_line_from_zero_and_span_readings():
     assert gain * 2.5 + offset == approx(5)
     with pytest.raises(ValueError):
         two_point_linear(1, 0, 1, 5)
-
-
-def test_fits_polynomials_by_least_squares():
-    pts = [[x, 2 - x + 0.5 * x * x] for x in range(5)]
-    c = fit_polynomial(pts, 2)
-    assert c == approx([2, -1, 0.5])
-    with pytest.raises(ValueError):
-        fit_polynomial([[1, 1]], 1)
 
 
 def test_pneumotach_flow_and_the_syringe_constant():

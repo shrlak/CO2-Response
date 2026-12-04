@@ -71,7 +71,7 @@ co2response-tui --sim
 
 **Updating, from inside the app.** Every way of installing CO2-Response can be updated without leaving it:
 
-- **In the desktop window:** when a newer version is out, an **Update to v…** button appears in the header bar. Press it (or **Settings → Display & units → Updates → Check for updates…**): the app looks for the newest release, downloads it while the monitor keeps running (a small window shows the progress; **Cancel** stops it), asks, then closes, installs it and opens again with the same options. It refuses while a recording is on.
+- **In the desktop window:** when a newer version is out, an **Update to v…** button appears in the header bar. Press it (or **Settings → General → Updates → Check for updates…**): the app looks for the newest release, downloads it while the monitor keeps running (a small window shows the progress; **Cancel** stops it), asks, then closes, installs it and opens again with the same options. It refuses while a recording is on.
 - **In the terminal monitor:** press **`u`**. When a newer version is out the status bar says so (`v… is out: u to update`). After you confirm, the monitor closes, installs it and starts again in the same terminal.
 
 How it installs depends on what you downloaded:
@@ -83,7 +83,7 @@ How it installs depends on what you downloaded:
 | **Install script or pip** | Checks once a day whether a newer version is out and says so; **Update** reinstalls it from GitHub with pip (about a minute) and restarts. |
 | **A copy of the repository** | The same check; **Update** runs `git pull`. |
 
-Nothing changes during a recording. The standalone builds keep the previous version beside them (`CO2-Response.exe.old`, `CO2-Response.app.old`, `CO2-Response.old/`, `co2response-terminal.old`), and if an update cannot be installed the current version simply keeps running. Turn the automatic part off in **Settings → Display & units → Updates**, or set the environment variable `CO2R_NO_UPDATE=1` for a computer that must never change (that also hides the update button and the `u` key's update). Every recording's header says which version made it. From the command line, any installation updates with:
+Nothing changes during a recording. The standalone builds keep the previous version beside them (`CO2-Response.exe.old`, `CO2-Response.app.old`, `CO2-Response.old/`, `co2response-terminal.old`), and if an update cannot be installed the current version simply keeps running. Turn the automatic part off in **Settings → General → Updates**, or set the environment variable `CO2R_NO_UPDATE=1` for a computer that must never change (that also hides the update button and the `u` key's update). Every recording's header says which version made it. From the command line, any installation updates with:
 
 ```bash
 co2response --update
@@ -229,7 +229,6 @@ Press **Simulation** (the soft key next to Settings) to open the simulation pane
   | Breathing | respiratory rate, tidal volume, I:E ratio (sets peak inspiratory flow), end-tidal CO2, inspired CO2, airway obstruction (capnogram shape) |
   | CO2 challenge | CO2 rising on/off, rise rate (up to 60 mmHg/min), where the rise stops, breathing response (×0 to ×5) |
   | Events | apnea, CO2 sensor unplugged, flow sensor unplugged, pneumotach unplugged, device stops sending |
-  | Safety channel | SpO2 (shown when the SpO2 channel is switched on in Settings > Display & units) |
   | Signal quality | sensor noise, ADC spikes, partial breaths, serial line errors |
   | Flow sensor calibration | gain (% of true flow) and zero offset |
 
@@ -445,12 +444,12 @@ The pump draws its sample on the subject's side of the flow sensor, so the SFM33
 2. **Upload the firmware** with only C2 plugged in (through the isolator, C1 to the laptop): open `firmware/CO2ResponseR4/CO2ResponseR4.ino` in the Arduino IDE, board **Arduino UNO R4 Minima**, no extra libraries, Upload. Or `pio run -d firmware/r4 -t upload`.
 3. **Plug in P1.** The pump starts (the board streams on power-up). Measure +5V_EXT: about 5 V.
 4. **Connect the app:** `python -m co2response` (or the website in Chrome/Edge) → **Connect Arduino (USB)**. The header shows about 100 Hz. **Settings > Connection > Connected device** lists what the board said: `FW 2.3.0`, `BOARD UNO_R4`, `CO2 SPRINTIR-R`, `FLOW CABLE`, `CO2_MULT 10`, `PUMP_DUTY 140`.
-5. **Flow from the cable:** first check the cable on its own: `co2response --flow-cable PORT` (`co2response --list-ports` lists the ports; the cable shows as an FTDI USB serial port) prints the sensor's name and its flow twice a second. Then **Settings > Connection > Flow sensor cable**: choose its port and turn on **Use the flow cable**. The log says `Flow cable: SFM3300-D, serial ...`, and the flow follows your breathing. Breathe in: it should read positive; if not, set **Flow direction** to **Reversed**.
-6. **Hardware check:** **Settings > Diagnostics > Hardware check**. A "FLOW SENSOR NOT ANSWERING" alarm means the cable is not chosen, not plugged in, or the sensor is not clipped in; "CO2 SENSOR NOT ANSWERING" means TX/RX swapped (W8/W9), the shifter's LV/HV, or VDD.
+5. **Flow from the cable:** first check the cable on its own: `co2response --flow-cable PORT` (`co2response --list-ports` lists the ports; the cable shows as an FTDI USB serial port) prints the sensor's name and its flow twice a second. Then **Settings > Connection > Flow sensor cable**: choose its port and turn on **Use the flow cable**. The card then says `Connected: SFM3300-D, serial ...`, and the flow follows your breathing. Breathe in: it should read positive; if not, set **Flow direction** to **Reversed**.
+6. **Hardware check:** **Settings > Connection > Hardware check** (under the connected device). A "FLOW SENSOR NOT ANSWERING" alarm means the cable is not chosen, not plugged in, or the sensor is not clipped in; "CO2 SENSOR NOT ANSWERING" means TX/RX swapped (W8/W9), the shifter's LV/HV, or VDD.
 7. **Sample flow and flow zero:** cap the mouthpiece. All the pump's flow now goes through the SFM3300, so the flow shown is the sample flow. Aim for about 0.2 L/min: change `PUMP_DUTY` in `config.h`, or send `PUMP 120` (any duty 2–255) from **Settings > Connection**. Still capped, zero the flow in **Settings > Calibration**.
 8. **CO2 zero:** with the pump running, turn the stopcock (T1) to room air (fresh air: outside, or a well-ventilated room) for a minute, then **Settings > Connection > CO2 sensor zero > Zero in room air** (sends `CO2ZERO AIR`; the SprintIR-R takes it as 400 ppm). With nitrogen from the lab, **Zero in nitrogen**.
-9. **Valve switch (before recording):** turn the valve to the bag and back. The log says "Valve handle turned to the bag" and "... to room air". Turning it to the bag starts the rebreathing phase and back ends the test, so try it before pressing Record.
-10. **CO2 delay:** record a minute of quiet breathing, open it in **Data & recordings** (or run `co2response --analyze file.csv`), and set **Settings > Processing > CO2 delay** to (the analysis's "CO2 delay after expiration starts" − 0.2 s) × 1000 ms.
+9. **Valve switch (before recording):** turn the valve to the bag and back. A **Rebreathing** marker, then an end-of-test marker, appear on the trend: turning it to the bag starts the rebreathing phase and back ends the test, so try it before pressing Record.
+10. **CO2 delay:** record a minute of quiet breathing, open it in **Settings > Recordings** (or run `co2response --analyze file.csv`), and set **Settings > General > CO2 signal delay** to (the analysis's "CO2 delay after expiration starts" − 0.2 s) × 1000 ms.
 10. **Alarm light:** **Settings > Alarms > Test alarm**. The Arduino's LED lights; close the app and within 3 s the LED flashes (the board's watchdog).
 
 #### Firmware settings (`firmware/CO2ResponseR4/config.h`)
@@ -522,7 +521,7 @@ Wiring, firmware upload and first checks are covered in detail, with a wiring di
 ### Every session
 
 4. **Connect.** Plug in the Arduino and press **Connect Arduino (USB)**. Pick the port; likely Arduinos are listed first. The app sends `INFO` and `START`. The header then shows the firmware, the measured sample rate (about 100 Hz) and the dropped-sample count.
-5. **Run the hardware check:** **Settings > Diagnostics > Hardware check**. It watches the stream for 10 s and gives each item a pass, warning or failure, with how to fix it. It checks:
+5. **Run the hardware check:** **Settings > Connection > Hardware check** (it appears under the connected device). It watches the stream for 10 s and gives each item a pass, warning or failure, with how to fix it. It checks:
    - the USB link: rate, dropped samples, checksum errors
    - the ADC: whether it was found, plus an I2C scan if not
    - each sensor: stuck at 0 V or 5 V, clipping, noise level
@@ -532,7 +531,7 @@ Wiring, firmware upload and first checks are covered in detail, with a wiring di
    - **Flow sensor:** two-point, or enter the datasheet values.
 
    Each channel's card previews the new values live; nothing changes on the monitor until you press **Save**. Saved calibrations are written into every recording.
-7. **Set the barometric pressure** in **Settings > Display & units**. Pittsburgh is usually about 735 mmHg; use the lab's reading. It converts % CO2 to mmHg.
+7. **Set the barometric pressure** in **Settings > General**. Pittsburgh is usually about 735 mmHg; use the lab's reading. It converts % CO2 to mmHg.
 8. **Check the alarms.** In **Settings > Alarms**:
    - set the warning limit (default 60 mmHg), the stop limit (default 65 mmHg) and the optional low limit
    - press **Arm audio** until the key turns green
@@ -544,12 +543,12 @@ Wiring, firmware upload and first checks are covered in detail, with a wiring di
     - at the **warning** (amber) the end is near; at **STOP TEST** (red) turn the valve back to room air
     - **End test** as the valve is turned back
     - **Emergency stop** ends the test at once from anywhere in it
-    - with a valve driver on the board and **Switch the valve from the app** on (Settings > Alarms), the keys turn the valve, and the stop alarm, apnea and a low SpO2 turn it back to room air by themselves ([§5.9](#59-alarms-co2responsealarms))
+    - with a valve driver on the board and **Switch the valve from the app** on (Settings > Alarms), the keys turn the valve, and the stop alarm and apnea turn it back to room air by themselves ([§5.9](#59-alarms-co2responsealarms))
     - watch the **Ventilatory response** tab for the slope, r and x-intercept. Click a point to take an erratic breath out of the fit.
     - press **Mark event** (or the `M` key) to timestamp anything else; markers appear on the trend and in the file. A marker you label **Rebreathing** yourself works like the key.
     - if an alarm sounds, **Silence** mutes it for 120 s; **Acknowledge** clears a resolved alarm
     - to turn the alarms off completely (bench work with no one connected), press **Audio armed** and confirm; **Alarms OFF** turns them back on ([§5.9](#59-alarms-co2responsealarms))
-11. **Stop rec.** The session is listed in **Settings > Data & recordings**.
+11. **Stop rec.** The session is listed in **Settings > Recordings**.
 12. **Review and export.** **Open** the session to see its summary (with the CO2 response), its response plot and zoomable charts. Click a breath on the response plot to take it out of the fit after the fact; the file remembers it. Then export:
     - the **CO2 response report** as a PDF: results, plots, and a table of every breath
     - the whole file
@@ -579,7 +578,6 @@ If the USB cable comes out, the device-disconnected alarm sounds. Plugging the s
 - **Enlarge a graph:** the **⤢** button beside each graph's name (or a double-click on a waveform in the desktop app) makes that graph fill the monitor. Press it again, or `Esc`, to go back. The waveform carries on without losing what is on screen.
 - **Numbers:**
   - EtCO2 with its limits beside it (warning / stop, and low), RR, live flow, VT and MV (FiCO2 and peak inspiratory flow are no longer on the monitor; they are still in every recording and the simulation panel's read-back)
-  - SpO2 with its low limit, when an oximeter is connected ([§5.2](#52-hardware))
   - under VT, the expired volume of the same breath; MV is the last breath's own minute ventilation (VT × 60 / its length), not an average over a minute
   - a channel with no valid data for 2 s shows `---`
   - when the last breath was left out as noisy, the EtCO2 tile says so
@@ -598,7 +596,8 @@ If the USB cable comes out, the device-disconnected alarm sounds. Plugging the s
 
   Without a marker, every breath is fitted.
 - **Soft keys:** Silence (120 s), Arm audio (once armed, **Audio armed**: press it to turn the alarms off; then **Alarms OFF**: press it to turn them back on), Mark event (`M`), Record, Freeze, Alarm limits, Simulation ([the simulation panel](#simulation-panel)), Settings.
-- **Settings** has these tabs: Connection, Calibration, Alarms, Display & units, Data & recordings, Diagnostics. Alarms keep running while you are in Settings.
+- **Settings** has five tabs: Connection (with the hardware check once a device is connected), Calibration, Alarms, Recordings and General (theme, CO2 units, barometric pressure, CO2 delay, updates). Alarms keep running while you are in Settings.
+- **Less-used options** are not on the Settings screen. They keep sensible defaults and can be changed in `settings.json` ([§6.3](#63-where-things-are-stored)) while the app is closed: the alarm delays and hysteresis, the filter, spike removal and the noisy-breath screen, BTPS and the bag-gas factor, the response-fit timing (`test.responseSkipSec`, `test.calibrationBreaths`, `test.calibrationSec`) and the sessions folder (`sessionsDir`).
 
 ---
 
@@ -643,7 +642,6 @@ The same engine code runs in the desktop app, in the browser and in the tests.
 | CO2 (capnograph analog out) | A0 | 0–5 V = 0–10 % CO2 | CO2 waveform, EtCO2, FiCO2, CO2 alarms |
 | Flow sensor | A1 | 2.5 V = 0 L/min, 40 L/min per volt | Second flow waveform and live/peak flow |
 | Pneumotach transducer | A2 | 2.5 V = 0 Pa, 200 Pa per volt; flow = 0.2 L/min per Pa | Breath detection, tidal volume, minute ventilation |
-| Pulse oximeter analog out (optional; none is being bought) | A3 | 1 V = 100 % SpO2 | SpO2 tile, low-SpO2 alarm, a column in the recording |
 
 Two optional outputs on the Arduino: a **piezo buzzer** on pin 8 (sounds if the app stops, [§5.3](#53-firmware-firmwareco2response)) and a **valve driver** on pin 7 (HIGH = to the bag; it needs a transistor or relay stage for the solenoid or servo, [docs/wiring.md](docs/wiring.md)).
 
@@ -657,8 +655,7 @@ The sketch reads the three channels in single-shot mode on a fixed 10 ms schedul
 - **ADC errors:** if the ADC does not answer on I2C, the firmware reports `E,ADC_NOT_FOUND` with an I2C scan, keeps retrying, and does not stream until the ADC answers.
 - **Host watchdog:** the monitor app sends `HB` once a second. If the heartbeats stop for 3 s (the app closed or crashed, the computer slept), the board sounds a piezo buzzer on pin 8 and blinks its LED until they return, because nothing on the computer is checking the CO2 alarms any more. It arms on the first heartbeat, so older software never triggers it.
 - **Valve output:** `VALVE 1` sends the valve to the bag and `VALVE 0` back to room air. The board starts on room air and returns there by itself when the watchdog trips, so a crashed app never leaves the subject on the bag.
-- **SpO2 channel:** built with `SPO2_CHANNEL 1`, the board also reads A3 and sends a fourth value on every data line. It is off by default, so the three-channel stream is unchanged.
-- **Configuration:** pins, address, gain, baud rate, the watchdog timeout, the buzzer and valve pins and the SpO2 channel are in `config.h`.
+- **Configuration:** pins, address, gain, baud rate, the watchdog timeout, and the buzzer and valve pins are in `config.h`.
 - **Builds:** the same code builds for Uno, Mega and Nano.
 
 ### 5.4 Serial protocol ([docs/protocol.md](docs/protocol.md))
@@ -710,12 +707,12 @@ Every sample goes through these steps, in order:
 
 1. **Spike removal** (Hampel filter) on the raw volts. See [Noise removal](#57-noise-removal).
 2. **Rail check.** A channel at 0 V or 5 V (within 5 mV) is marked invalid and reads `---`. A channel held there for 2 s raises a "signal at ADC rail" alarm. The CO2 channel is checked only at the high rail, because a capnograph reads 0 V at 0 % CO2.
-3. **Calibration:** volts become engineering units through each channel's calibration, then its zero offset is subtracted. A calibration is linear (gain and offset), a polynomial, or a lookup table with interpolation (`channels.json`).
+3. **Calibration:** volts become engineering units through each channel's calibration, then its zero offset is subtracted. A calibration is a straight line: value = gain × volts + offset (`channels.json`).
 4. **Low-pass filter:** a 2nd-order Butterworth, 10 Hz by default, on every channel.
 5. **Unit conversion:**
-   - CO2 % to mmHg: P<sub>CO2</sub> = F<sub>CO2</sub>/100 · (P<sub>B</sub> − P<sub>H2O</sub>), where P<sub>B</sub> is the barometric pressure set in Display & units. The optional BTPS water-vapor correction subtracts 47 mmHg.
+   - CO2 % to mmHg: P<sub>CO2</sub> = F<sub>CO2</sub>/100 · (P<sub>B</sub> − P<sub>H2O</sub>), where P<sub>B</sub> is the barometric pressure set in Settings > General. The optional BTPS water-vapor correction subtracts 47 mmHg.
    - Pneumotach pressure to flow: flow = k1·ΔP + k2·ΔP·|ΔP| (k1 from the syringe calibration).
-   - Optional gas conditions for the pneumotach flow, both off by default ([docs/calibration.md](docs/calibration.md#gas-conditions-and-timing-settings--display--units)): volumes at body conditions (BTPS, about ×1.09 at 22 °C), and a bag-gas factor between the Rebreathing and End-of-test markers (a pneumotach calibrated in air over-reads in an oxygen-rich bag).
+   - Optional gas conditions for the pneumotach flow, both off by default ([docs/calibration.md](docs/calibration.md#gas-conditions-and-timing)): volumes at body conditions (BTPS, about ×1.09 at 22 °C), and a bag-gas factor between the Rebreathing and End-of-test markers (a pneumotach calibrated in air over-reads in an oxygen-rich bag).
    - **CO2 delay:** if a CO2 delay is set (a sidestream analyser's sample line), the flow signals are held back by that much, so each breath's CO2 lines up with its flow.
 6. **Breath detection** ([§5.8](#58-breath-detection-and-the-numbers)) and the **breath screen** ([§5.7](#57-noise-removal)).
 
@@ -750,7 +747,7 @@ Breaths that are not `ok`:
 
 If 3 of the last 5 breaths are rejected as noisy or partial, a **SIGNAL TOO NOISY** technical alarm sounds, instead of false CO2 alarms. A flat CO2 trace (sample line off) is not called noisy, so the low-CO2 and apnea alarms still see it.
 
-Both layers can be switched off in **Settings > Display & units** (**Remove spikes**, **Leave noisy breaths out**), for example to look at the raw signal while calibrating. The raw volts (`v0`–`v2`) are always recorded untouched, so a session can be re-processed later.
+Both layers are on by default and can be switched off in `settings.json` (`processing.despike`, `processing.rejectBadBreaths`), for example to look at the raw signal while calibrating. The raw volts (`v0`–`v2`) are always recorded untouched, so a session can be re-processed later.
 
 ### 5.8 Breath detection and the numbers
 
@@ -792,8 +789,8 @@ A flow dropout shorter than 0.5 s is bridged with the last valid value instead o
 | --- | --- |
 | Before the **Baseline** marker (or the end of an earlier test) | Not used |
 | From there to the **Rebreathing** marker | The baseline: averaged, not fitted |
-| The calibration at the start of rebreathing (**Calibration at the start** in Data & recordings: the first 4 breaths and 15 s) | Watched, drawn faintly, not fitted. The status line says `CALIBRATING: breath 2 of 4`, then the response is recorded (`RECORDING RESPONSE`) |
-| The first 30 s of rebreathing (**Leave out the start of rebreathing** in Data & recordings) | Drawn faintly, not fitted: the coached deep breaths, and the bag, lungs and blood coming to equilibrium. The calibration is part of this: the longer of the two decides where the fit begins |
+| The calibration at the start of rebreathing (the first 4 breaths and 15 s; `test.calibrationBreaths` and `test.calibrationSec` in settings.json) | Watched, drawn faintly, not fitted. The status line says `CALIBRATING: breath 2 of 4`, then the response is recorded (`RECORDING RESPONSE`) |
+| The first 30 s of rebreathing (`test.responseSkipSec` in settings.json) | Drawn faintly, not fitted: the coached deep breaths, and the bag, lungs and blood coming to equilibrium. The calibration is part of this: the longer of the two decides where the fit begins |
 | The rest of rebreathing | Fitted |
 | From the **End of test** marker on | Drawn faintly, not fitted: recovery |
 | Rejected by the noise screen | Not drawn, not fitted |
@@ -812,14 +809,13 @@ With several tests in one session, the latest is shown. With height and weight e
 - They clear only once EtCO2 is 2 mmHg back inside the limit (hysteresis).
 - **Apnea** (high): no breath for 20 s while the signal is present.
 - **Rebreathing time limit** (medium): 5 minutes (adjustable) since the Rebreathing marker without an end marker.
-- **Low SpO2** (high; default below 90 % for 10 s), when the SpO2 channel is on. An advisory says when the oximeter gives no reading.
 
 The defaults follow the team's design (warn near 60, stop at 65) and CHOP's practice of ending the test at 60 to 65 mmHg. Confirm them with the clinicians ([open question 9](docs/open-questions.md)).
 
 **The valve.** By default the software only alarms and the operator turns a manual valve. With a valve driver on the board and **Switch the valve from the app** on:
 
 - **Start rebreathing** sends the valve to the bag and **End test** back to room air
-- the **stop alarm**, **apnea** and **low SpO2** send it back to room air by themselves and end the test in the record ("automatic stop")
+- the **stop alarm** and **apnea** send it back to room air by themselves and end the test in the record ("automatic stop")
 - **Emergency stop** sends it to room air at once, whether or not the app normally switches it
 - disconnecting, and the board's own watchdog, return it to room air
 
@@ -859,14 +855,14 @@ The automatic stop is a backstop, not a replacement for watching the subject: it
 - `#` metadata lines: the study code, start time, firmware, sample rate, the calibration, processing and alarm settings in use, and the test settings (seconds left out of the fit, the calibration at the start of rebreathing; the subject's height, weight and age if entered)
 - then one row per sample, with 25 columns:
   - time on both clocks, device ms, sequence number
-  - raw volts `v0`–`v2` (and `v3`, the oximeter's, when an SpO2 channel is connected)
-  - the cleaned, calibrated values (and `spo2_pct`)
+  - raw volts `v0`–`v2` (`v3` and `spo2_pct` are kept empty, so files from versions with an SpO2 channel keep the same layout)
+  - the cleaned, calibrated values
   - on the sample where a breath ended: that breath's EtCO2, FiCO2, RR, VT, MV (60 s average), peak flow, its own length (`period_s`), its expired volume (`vte_ml`) and `breath_quality`
   - any alarms, markers, breaths excluded by hand, connection changes and calibration changes, in the `event` column
 
 Every row has the same columns, so it opens directly in Excel, pandas, MATLAB or R. The full format (v4) is in [docs/data-format.md](docs/data-format.md). Files from earlier versions still open.
 
-**Review** (Settings > Data & recordings > Open):
+**Review** (Settings > Recordings > Open):
 
 - a summary: length, breaths and how many were left out, mean/min/max EtCO2, mean RR/VT/MV, alarms, markers, sample rate, dropped samples, and the CO2 response (slope, r, x-intercept, baseline)
 - the response plot, as on the monitor. Click a breath to take it out of the fit (or put it back): the slope, the summary and the report follow, and the choice is written into the file as an event, so it is still there next time and in every export.
@@ -913,14 +909,15 @@ From the command line, `python analysis/load_session.py session.csv --breaths br
 | --- | --- |
 | Enter values | Type the gain and offset from a datasheet |
 | Zero & span / two-point | Capture the live reading at two known references (room air or N₂ and a certified CO2 gas; no flow and a known flow) |
-| Multi-point fit | Capture several points; the app fits a line or polynomial and shows the largest error at the reference points |
 | 3 L syringe (pneumotach only) | Push a calibrated syringe through; the app integrates the pressure stroke and sets the flow constant k1 |
 
 **Zero now** sets a channel's zero offset from the current reading.
 
+Every calibration is a straight line: value = gain × volts + offset, then minus the zero offset. The sensors in this build are linear over their range. A saved `channels.json` with a polynomial or lookup-table calibration from an earlier version is not loaded (the app starts from the defaults), and a session file that carries one replays with the app's own calibration.
+
 Each channel's card previews the new calibration live; nothing changes on the monitor until you press **Save**. Saved calibrations persist between runs, are written into every recording, and can be exported and imported as JSON.
 
-While a real device is connected, a notice names any channel calibrated more than 24 hours ago, or never. Gas conditions (BTPS volumes, the bag-gas factor) and the CO2 delay are in **Settings > Display & units**; the CO2 delay field shows the lag the monitor measures, to help set it.
+While a real device is connected, a notice names any channel calibrated more than 24 hours ago, or never. The CO2 delay is in **Settings > General**; its field shows the lag the monitor measures, to help set it. Gas conditions (BTPS volumes, the bag-gas factor) are in `settings.json`.
 
 The starting values come from `co2response/config/channels.json`, which can be edited without touching code.
 
@@ -932,7 +929,7 @@ The simulator emulates either board (**Settings**, `--board`, or `h` in the term
 
 A physiological model (`physiology.py`) generates the CO2 and flow waveforms. Every value the monitor shows can be set: EtCO2 and FiCO2, RR, VT and the I:E ratio (and so peak inspiratory flow), the capnogram's shape, a CO2 rise with an adjustable breathing response, apnea, unplugged sensors, a stalled data stream, sensor noise, ADC spikes, partial breaths, serial line errors and a miscalibrated flow sensor. An emulated firmware (`core.py`) turns the waveforms into real protocol lines with real checksums and sequence numbers.
 
-A **whole simulated test** is a situation that also presses the test keys (`engine/monitor.py`, `_run_sim_test`): baseline, the "valve" (which decides whether the simulated CO2 rises), the end of the test when the stop alarm sounds or the CO2 stops rising, then recovery. It is timed on the simulated clock, so at 10× the whole test takes about 20 s, and the engine scales its own test timers, the skipped first seconds and the steadiness window by the same factor, so the fit is the same at any speed. The simulated board has a valve output and, with the SpO2 channel on, an oximeter.
+A **whole simulated test** is a situation that also presses the test keys (`engine/monitor.py`, `_run_sim_test`): baseline, the "valve" (which decides whether the simulated CO2 rises), the end of the test when the stop alarm sounds or the CO2 stops rising, then recovery. It is timed on the simulated clock, so at 10× the whole test takes about 20 s, and the engine scales its own test timers, the skipped first seconds and the steadiness window by the same factor, so the fit is the same at any speed. The simulated board has a valve output.
 
 `controls.py` lists the panel's sliders, switches and situations ([§1](#simulation-panel)); the desktop window and the browser page both build their panel from it. The old single-choice scenarios (`normal`, `co2Ramp`, `apnea`, `co2Disconnect`, `noData`, `noisy`, `artifacts`) still work, and a test runs every situation through the real engine and checks the monitor reads what was set.
 
@@ -955,7 +952,7 @@ It is seeded, so the tests and the sample session are reproducible. `sample-data
 | Without internet | yes | yes, after one visit online (or from a build with the runtime bundled) | yes |
 | In the background | keeps running | a background tab is slowed by the browser; keep the tab in front | n/a |
 
-Both front ends use the same `co2response` engine, processing, alarms, session-file and report code; only the drawing and the platform adapters differ. The alarm, signal-processing and test/subject forms are described once, in `co2response/forms.py`, and each front end builds its form from that list (`ui/spec_form.py`, `web/spec_form.py`), so a setting is added, worded and limited in one place. The calibration and connection screens are still written separately for each front end.
+Both front ends use the same `co2response` engine, processing, alarms, session-file and report code; only the drawing and the platform adapters differ. The alarm, lab-condition and subject forms are described once, in `co2response/forms.py`, and each front end builds its form from that list (`ui/spec_form.py`, `web/spec_form.py`), so a setting is added, worded and limited in one place. The calibration and connection screens are still written separately for each front end.
 
 **The standalone desktop app.** `.github/workflows/release.yml` builds the desktop app with PyInstaller for Windows, macOS and Linux (`packaging/CO2-Response.spec`) and checks that each built program writes a report and runs the simulator. Pushing a tag like `v0.7.0` attaches the downloads to a GitHub Release: `CO2-Response.exe` (Windows, one file), `CO2-Response.dmg` (macOS, one universal app for Apple-silicon and Intel Macs) and the Linux app; a lab computer then needs no Python. To build one locally: `pip install pyinstaller` and `pyinstaller --noconfirm packaging/CO2-Response.spec`.
 
@@ -981,7 +978,7 @@ co2response/                    the monitor (python -m co2response)
   protocol.py                   line format, checksum, parser, line splitter, sequence/drop tracking
   channels.py, config/          per-channel calibration model; defaults in config/channels.json
   settings.py                   all settings (display, processing, alarms, test and subject), saved as JSON
-  forms.py                      the alarm, processing, test and SpO2 forms, described once for both front ends
+  forms.py                      the alarm, lab-condition and subject forms, described once for both front ends
   calibration_draft.py          the Calibration screen's rules (drafts, fits, the syringe stroke), drawn by both front ends
   connection_form.py            the Connection screen's choices, limits and wording, for both front ends
   paths.py                      where settings and sessions are stored (CO2R_HOME overrides)
@@ -1036,7 +1033,7 @@ Everything apart from `firmware/` (C++), the small Pyodide loader in `site/index
 | What | Desktop | Browser |
 | --- | --- | --- |
 | Settings and saved calibration | Windows `%APPDATA%\CO2-Response`, macOS `~/Library/Application Support/CO2-Response`, Linux `~/.local/share/co2response` | Browser storage for the site |
-| Recorded sessions | `Documents/CO2-Response/sessions` (or a folder you pick in Data & recordings) | Browser storage. Export sessions you want to keep: clearing site data deletes them. |
+| Recorded sessions | `Documents/CO2-Response/sessions` (or `sessionsDir` in settings.json) | Browser storage. Export sessions you want to keep: clearing site data deletes them. |
 
 Set `CO2R_HOME` to keep everything in one folder (for example on a USB stick).
 
@@ -1178,7 +1175,7 @@ Which test covers which design input is in [docs/requirements-traceability.md](d
 
 ## 9. Assumptions and open questions
 
-These are the values the app uses until the [open questions](docs/open-questions.md) are answered. Discuss them in [issue #4](https://github.com/shrlak/CO2-Response/issues/4). Each one is a default in the code or config, and the open questions page says where to change it. The ones still marked `TODO` in the code are the alarm limits, the SpO2 scaling and the ADC board.
+These are the values the app uses until the [open questions](docs/open-questions.md) are answered. Discuss them in [issue #4](https://github.com/shrlak/CO2-Response/issues/4). Each one is a default in the code or config, and the open questions page says where to change it. The ones still marked `TODO` in the code are the alarm limits and the ADC board.
 
 ### The Uno R4 board (current build)
 
@@ -1188,7 +1185,7 @@ These are the values the app uses until the [open questions](docs/open-questions
 - **Sensor calibration:** both sensors use their factory calibration (gain 1). Before a session, zero the SprintIR in room air and check the flow with a 3 L syringe. A calibration-gas check can trim the CO2 gain.
 - **Flow direction:** inspiration reads positive with the SFM3300's arrow pointing towards the subject (`SFM_FLOW_SIGN 1`). Check this on the first breaths.
 - **Sample flow:** 0.15–0.25 L/min (`PUMP_DUTY 140`, about 0.2 L/min, the SprintIR-R datasheet's test flow). Measure it with the mouthpiece capped ([wiring](docs/wiring.md#setting-the-sample-flow-and-zeroing-the-flow-sensor)). The pump draws through the sample port on the subject's side of the flow sensor. So every breath reads slightly too much inspired volume and too little expired volume, by the sample flow.
-- **CO2 delay:** 0 ms by default, as for a mainstream sensor. The SprintIR is sidestream, so its CO2 arrives late: roughly 1.5 s for 1 m of 2.5 mm tubing at 0.2 L/min. Measure the delay from a minute of quiet breathing and enter it in **Settings → Display & units → CO2 signal delay** before trusting the per-breath pairing.
+- **CO2 delay:** 0 ms by default, as for a mainstream sensor. The SprintIR is sidestream, so its CO2 arrives late: roughly 1.5 s for 1 m of 2.5 mm tubing at 0.2 L/min. Measure the delay from a minute of quiet breathing and enter it in **Settings → General → CO2 signal delay** before trusting the per-breath pairing.
 - **Valve:** manual. The reed switch on the handle reports its position, and the app only alarms. A valve servo is optional (`SERVO_PIN`, off by default).
 - **Capnostream 35:** the app can use this as the CO2 source in place of the SprintIR ([capnostream.md](docs/capnostream.md)). It has not been tried with a real monitor or a real export.
 
@@ -1211,8 +1208,7 @@ These are the values the app uses until the [open questions](docs/open-questions
   All of these are assumptions to confirm with CHOP and the mentors.
 - **Volumes:** as measured, with no BTPS correction and no bag-gas factor unless those are switched on. Which convention to report is a clinical decision.
 - **Noise screen:** a signal-to-noise ratio of 8, a plateau over 10 % of expiration, and outliers over 5 mmHg. These were tuned on simulated data only. Check them against the first real recordings with `--all-breaths` and adjust them in `co2response/processing/denoise.py` if good breaths are being left out.
-- **Barometric pressure:** 760 mmHg by default; Pittsburgh is usually near 735 mmHg. Set the lab's value in Display & units.
-- **SpO2:** off. Only the ADC board has an SpO2 input. When it is on, the app assumes 1 V = 100 % and alarms below 90 % for 10 s. These are placeholders (`TODO`): use the oximeter's own scaling and the clinicians' limit.
+- **Barometric pressure:** 760 mmHg by default; Pittsburgh is usually near 735 mmHg. Set the lab's value in Settings > General.
 - **LabChart import:** written from LabChart's documented text-export layout. Not yet tried on a real CHOP export.
 
 ### The ADC board (earlier build)
@@ -1223,7 +1219,7 @@ These apply only to the Arduino Uno with the ADS1115.
 - **Flow sensor:** bidirectional, 2.5 V = 0 L/min, 40 L/min per volt, shown as a second airway flow signal in its own panel.
 - **Pneumotach transducer:** 2.5 V = 0 Pa, 200 Pa per volt. Flow = k1·ΔP with k1 = 0.2 L/min/Pa until a syringe calibration is done.
 - **ADC:** ADS1115 at I2C address 0x48, PGA ±6.144 V, 5 V supply (rails at 0 and 5 V). Still marked `TODO` in `firmware/CO2Response/config.h`.
-- **Valve output:** HIGH = bag when **Switch the valve from the app** is on. That polarity, and which events stop the test automatically (stop alarm, apnea, low SpO2), are still to confirm.
+- **Valve output:** HIGH = bag when **Switch the valve from the app** is on. That polarity, and which events stop the test automatically (stop alarm, apnea), are still to confirm.
 
 ### Not yet tested on real hardware
 

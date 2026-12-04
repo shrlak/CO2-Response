@@ -188,7 +188,7 @@ def test_simulator_alarms_and_themes(page, site_url):
     page.locator("#nav-display").click()
     page.get_by_role("button", name="Light").click()
     sync_api.expect(page.locator("html")).to_have_attribute("data-theme", "light")
-    for tab in ("connection", "calibration", "alarms", "data", "diagnostics"):
+    for tab in ("connection", "calibration", "alarms", "data"):
         page.locator(f"#nav-{tab}").click()
         page.wait_for_timeout(300)
     assert page.errors == []
@@ -226,15 +226,17 @@ def test_test_keys_trends_and_taking_a_breath_out_by_hand(page, site_url):
     page.select_option("#trend-series", "rr")
     sync_api.expect(page.locator("#tab-trend")).to_have_text("RR trend")
     page.select_option("#trend-series", "etco2")
-    # some baseline, then rebreathing with no skip so the fit starts at once
+    # some baseline, then rebreathing at 5× so the first 30 s left out of the fit pass in 6 s
     page.locator('[data-act="open-settings"]').last.click()
     page.locator("#nav-data").click()
-    page.fill("#test-skip", "0")
-    page.press("#test-skip", "Enter")
     page.fill("#test-weight", "60")
     page.press("#test-weight", "Enter")
     page.get_by_role("button", name="← Back to monitor").click()
-    page.wait_for_timeout(8000)
+    page.locator('[data-act="sim-toggle"]').click()
+    page.eval_on_selector("#sp-speed", "el => { el.value = 5; el.dispatchEvent(new Event('input', { bubbles: true })); }")
+    sync_api.expect(page.locator("#spv-speed")).to_have_text("5 ×")
+    page.locator('[data-act="sim-close"]').click()
+    page.wait_for_timeout(3000)
     bar.get_by_role("button", name="Start rebreathing").click()
     sync_api.expect(bar).to_contain_text(re.compile(r"REBREATHING 0:\d\d of 5:00"))
     page.locator("#tab-response").click()
@@ -345,6 +347,15 @@ def test_calibration_edit_preview_save(page, site_url):
     page.locator('[data-act="open-settings"]').last.click()
     page.locator("#nav-calibration").click()
     sync_api.expect(page.locator("#co2-gain")).to_have_value("4")
+    # two-point: a reading at no flow and one at the reference flow make the line
+    flow = page.locator("section.card.flow")
+    flow.get_by_role("tab", name="Two-point").click()
+    for name, volts in (("No flow volts", "1"), ("Reference flow volts", "3")):
+        flow.get_by_label(name).fill(volts)
+        flow.get_by_label(name).press("Enter")
+    flow.get_by_role("button", name="Compute line").click()
+    sync_api.expect(flow).to_contain_text("Line through 2 points: gain 15 L/min/V")
+    sync_api.expect(flow).to_contain_text("Unsaved changes")
     assert page.errors == []
 
 
@@ -358,7 +369,7 @@ def test_arduino_over_web_serial(page, site_url):
     assert page.evaluate("window.__fake.port.commands.slice(0, 2)") == ["INFO", "START"]
 
     page.locator('[data-act="open-settings"]').last.click()
-    page.locator("#nav-diagnostics").click()
+    page.locator("#nav-connection").click()  # the hardware check is under the connected device
     page.get_by_role("button", name="Run hardware check").click()
     sync_api.expect(page.locator(".verdict")).to_be_visible(timeout=25_000)
     checks = page.locator("table.checks")
@@ -474,20 +485,14 @@ def test_a_whole_simulated_test_runs_by_itself_and_fills_every_graph(page, site_
     assert page.errors == []
 
 
-def test_valve_from_the_app_emergency_stop_and_the_spo2_tile(page, site_url):
+def test_valve_from_the_app_and_the_emergency_stop(page, site_url):
     boot(page, site_url + "?sim")
     numbers_ok(page)
-    # SpO2 is off until the channel is switched on; the simulator then has an oximeter
-    assert page.locator("[data-testid=tile-spo2]").count() == 0
-    page.locator('[data-act="open-settings"]').last.click()
-    page.locator("#nav-display").click()
-    page.locator("#spo2-spo2on").check()
-    sync_api.expect(page.locator("#spo2-spo2gain")).to_be_visible()
     # the app switches the valve (the simulated board has a valve output)
+    page.locator('[data-act="open-settings"]').last.click()
     page.locator("#nav-alarms").click()
     page.locator("#settings-autovalve").check()
     page.get_by_role("button", name="← Back to monitor").click()
-    sync_api.expect(tile(page, "spo2")).to_have_text(re.compile(r"^9[6-9]$"), timeout=20_000)
     bar = page.locator("#testbar")
     bar.get_by_role("button", name="Start rebreathing").click()
     sync_api.expect(bar).to_contain_text("valve to the bag")

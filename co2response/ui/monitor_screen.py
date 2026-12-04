@@ -287,7 +287,6 @@ class MonitorScreen(QWidget):
             "etco2": NumericTile("co2", "EtCO2", "mmHg", big=True),
             "rr": NumericTile("co2", "RR", "/min"),
             "flow": NumericTile("flow", "Flow", "L/min"),
-            "spo2": NumericTile("flow", "SpO2", "%"),
             "vt": NumericTile("pneumo", "VT", "mL"),
             "mv": NumericTile("pneumo", "MV", "L/min", big=True),  # EtCO2 and MV: the two big values
         }
@@ -297,8 +296,8 @@ class MonitorScreen(QWidget):
         co2nums.addWidget(self.tiles["mv"], 0, 1)
         co2nums.setColumnStretch(0, 1)
         co2nums.setColumnStretch(1, 1)
-        # EtCO2 and MV on top, large; RR, Flow, SpO2 (and VT) side by side below them
-        self.flow_nums = hbox(self.tiles["flow"], self.tiles["rr"], self.tiles["spo2"], spacing=6)
+        # EtCO2 and MV on top, large; RR, Flow (and VT) side by side below them
+        self.flow_nums = hbox(self.tiles["flow"], self.tiles["rr"], spacing=6)
         self.pneumo_nums = hbox(self.tiles["vt"], spacing=6)
         rows = [("co2", co2nums), ("flow", self.flow_nums), ("pneumo", self.pneumo_nums)]
         self.holders: dict[str, QWidget] = {}
@@ -505,13 +504,6 @@ class MonitorScreen(QWidget):
         def lim(v):
             return "off" if v is None else fmt(disp(v), digits)
 
-        idx = {cid: int(s.channels["channels"][cid]["index"]) for cid in ("co2", "flow", "pneumo")}
-
-        def raw(cid):
-            i = idx[cid]
-            v = n.volts[i] if i < len(n.volts) else float("nan")
-            return (f"{v:.2f} raw" if s.hardware == "digital" else f"{v:.4f} V") if st.show_raw_volts and v == v else ""
-
         def stale_val(stale, v, d=0):
             return "---" if stale else fmt(v, d)
 
@@ -524,7 +516,6 @@ class MonitorScreen(QWidget):
             flash=bool(co2_alarm and not co2_alarm.acknowledged and blink_fast),
             limits=(lim(st.alarms.high_mm_hg) + (f" / {lim(st.alarms.stop_mm_hg)}" if st.alarms.stop_mm_hg is not None else ""), lim(st.alarms.low_mm_hg)),
             qualifier=("no CO2 signal" if s.stale["co2"] else f"last breath left out ({n.rejected.split(':')[0]})" if n.rejected else f"median 3 br: {fmt(disp(n.etco2_median), digits)}") + capno_note(s, "etco2", disp, digits),
-            raw=raw("co2"),
         )
         t["rr"].set(
             fmt(n.rr, 1),
@@ -532,23 +523,10 @@ class MonitorScreen(QWidget):
             flash=bool(apnea and not apnea.acknowledged and blink_fast),
             qualifier=(("no breath detected" if n.rr != n.rr and s.status == "connected" else "") + capno_note(s, "rr")).lstrip(" ·"),
         )
-        t["flow"].set(stale_val(s.stale["flow"], n.flow), stale=s.stale["flow"], raw=raw("flow"))
-        # the oximeter's tile is there only while the SpO2 channel is switched on
-        o = st.spo2
-        if t["spo2"].isVisibleTo(self) != o.enabled:
-            t["spo2"].setVisible(o.enabled)
-        low_sat = next((a for a in s.alarms if a.id == "spo2Low" and a.state == "active"), None)
-        t["spo2"].set(
-            "---" if n.spo2 != n.spo2 else fmt(n.spo2),
-            stale=n.spo2 != n.spo2,
-            alarm="high" if low_sat else None,
-            flash=bool(low_sat and not low_sat.acknowledged and blink_fast),
-            limits=("", fmt(o.low_pct) if o.low_pct > 0 else "off"),
-            qualifier="no reading" if n.spo2 != n.spo2 and s.status == "connected" else "",
-        )
+        t["flow"].set(stale_val(s.stale["flow"], n.flow), stale=s.stale["flow"])
         exp = f"exp {fmt(n.vte)} mL · " if n.vte == n.vte else ""
         vq = exp.rstrip(" ·") if s.single_flow else f"{exp}flow {fmt(n.pneumo_flow)} L/min"
-        t["vt"].set(stale_val(s.stale["pneumo"], n.vt), stale=s.stale["pneumo"], raw=raw("pneumo"), qualifier="" if s.stale["pneumo"] else vq)
+        t["vt"].set(stale_val(s.stale["pneumo"], n.vt), stale=s.stale["pneumo"], qualifier="" if s.stale["pneumo"] else vq)
         t["mv"].set(stale_val(s.stale["pneumo"], n.mv, 1), stale=s.stale["pneumo"], qualifier="" if s.stale["pneumo"] else "this breath: VT × 60 / its length")
 
         disconnected = s.status in ("idle", "error")

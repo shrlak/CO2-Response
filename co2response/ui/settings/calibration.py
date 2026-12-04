@@ -1,8 +1,8 @@
-"""Settings > Calibration: turn each channel's ADC voltage into a reading.
+"""Settings > Calibration: a straight line per channel turns its raw reading into a value.
 
-Type the numbers in by hand, or capture live readings against references (room air
-and calibration gas, a reference flowmeter, a 3 L syringe). The preview updates as you
-edit; nothing changes on the monitor until you press Save.
+Type the gain and offset in, or capture two live readings against references (room air
+and calibration gas, no flow and a reference flow); the pneumotach also takes a 3 L
+syringe stroke. Nothing changes on the monitor until you press Save.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFileDialog,
-    QLineEdit,
     QMessageBox,
     QPushButton,
     QSizePolicy,
@@ -34,10 +33,8 @@ from ..widgets import (
     Card,
     Form,
     NumberEdit,
-    Seg,
     StatGrid,
     button,
-    clear_layout,
     hbox,
     label,
 )
@@ -99,94 +96,29 @@ class CaptureButton(QPushButton):
 
 
 class ManualEditor(QWidget):
+    """Gain, offset and zero offset (and the pneumotach's k1 and k2), typed in."""
+
     def __init__(self, card: "ChannelCard") -> None:
         super().__init__()
         self.card = card
-        self.lay = QVBoxLayout(self)
-        self.lay.setContentsMargins(0, 0, 0, 0)
-        self._shape = None
-        self.load()
-
-    def _shape_of(self, d: dict):
-        cal = d["calibration"]
-        return (cal["type"], len(cal.get("points", [])))
-
-    def load(self) -> None:
-        """Show the draft. Rebuilds the fields only when their layout has to change."""
-        m = self.card.model
-        d = m.draft
-        shape = self._shape_of(d)
-        if shape != self._shape:
-            self._shape = shape
-            self._build()
-        cal = d["calibration"]
-        if cal["type"] == "linear":
-            self.gain.set(cal["gain"])
-            self.offset.set(cal["offset"])
-        elif cal["type"] == "polynomial":
-            if not self.coeffs.hasFocus():
-                self.coeffs.setText(m.coeffs_text())
-        else:
-            for i, (v, y) in enumerate(cal["points"]):
-                self.pt_edits[i][0].set(v)
-                self.pt_edits[i][1].set(y)
-        self.seg.set_value(cal["type"])
-        self.zero.set(d["zeroOffset"])
-        if self.card.cid == "pneumo":
-            fm = m.flow_model()
-            self.k1.set(fm["k1"])
-            self.k2.set(fm["k2"])
-
-    def _build(self) -> None:
-        clear_layout(self.lay)
-        card, cid = self.card, self.card.cid
-        m = card.model
-        edit = card.edit
+        cid, m, edit = card.cid, card.model, card.edit
         d = m.draft
         cal = d["calibration"]
         u = m.unit
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
         f = Form()
-        self.seg = Seg(list(cd.TYPES), cal["type"])
-        self.seg.changed.connect(lambda t: edit(m.switch_type, t))
-        f.add("type", "Calibration type", self.seg)
-        if cal["type"] == "linear":
-            self.gain = NumberEdit(cal["gain"])
-            self.gain.committed.connect(lambda v: edit(m.set_number, "gain", v))
-            f.add("gain", "Gain", self.gain, f"{u}/V")
-            self.offset = NumberEdit(cal["offset"])
-            self.offset.committed.connect(lambda v: edit(m.set_number, "offset", v))
-            f.add("offset", "Offset", self.offset, u, cd.LINEAR_HINT)
-        elif cal["type"] == "polynomial":
-            self.coeffs = QLineEdit()
-            self.coeffs.setFixedWidth(240)
-            self.coeffs.editingFinished.connect(self._coeffs)
-            f.add("coeffs", cd.COEFFS_LABEL, self.coeffs, hint=f"value = c0 + c1·V + c2·V² + …  (in {u})")
-        self.lay.addWidget(f)
-        if cal["type"] == "table":
-            t = table(["Volts", f"Value ({u})", ""])
-            self.pt_edits = []
-            for i, (v, y) in enumerate(cal["points"]):
-                t.insertRow(i)
-                ev, ey = NumberEdit(v, width=100), NumberEdit(y, width=100)
-                ev.committed.connect(lambda x, i=i: edit(m.set_point, i, 0, x))
-                ey.committed.connect(lambda x, i=i: edit(m.set_point, i, 1, x))
-                t.setCellWidget(i, 0, ev)
-                t.setCellWidget(i, 1, ey)
-                acts = QWidget()
-                remove = button("Remove", lambda i=i: edit(m.remove_point, i), small=True)
-                remove.setEnabled(m.can_remove_point())
-                acts.setLayout(hbox(CaptureButton(card.engine, cid, lambda volts, i=i: edit(m.capture_point, i, volts), "Capture V", card.toast), remove, stretch_end=True))
-                t.setCellWidget(i, 2, acts)
-                self.pt_edits.append((ev, ey))
-            fit_table_height(t)
-            self.lay.addWidget(t)
-            self.lay.addLayout(hbox(button("Add point", lambda: edit(m.add_point), small=True), label(cd.TABLE_NOTE, "note", wrap=True), 1))
-        g = Form()
+        self.gain = NumberEdit(cal["gain"])
+        self.gain.committed.connect(lambda v: edit(m.set_number, "gain", v))
+        f.add("gain", "Gain", self.gain, f"{u}/V")
+        self.offset = NumberEdit(cal["offset"])
+        self.offset.committed.connect(lambda v: edit(m.set_number, "offset", v))
+        f.add("offset", "Offset", self.offset, u, cd.LINEAR_HINT)
         self.zero = NumberEdit(d["zeroOffset"])
         self.zero.committed.connect(lambda v: edit(m.set_zero, v))
-        g.add("zero", "Zero offset", self.zero, u, cd.ZERO_HINT)
-        self.lay.addWidget(g)
-        self.lay.addLayout(hbox(CaptureButton(card.engine, cid, lambda volts: edit(m.zero_now, volts), cd.zero_button(cid), card.toast), stretch_end=True))
+        f.add("zero", "Zero offset", self.zero, u, cd.ZERO_HINT)
+        lay.addWidget(f)
+        lay.addLayout(hbox(CaptureButton(card.engine, cid, lambda volts: edit(m.zero_now, volts), cd.zero_button(cid), card.toast), stretch_end=True))
         if cid == "pneumo":
             h = Form()
             fm = m.flow_model()
@@ -196,54 +128,38 @@ class ManualEditor(QWidget):
             self.k2 = NumberEdit(fm["k2"])
             self.k2.committed.connect(lambda v: edit(m.set_flow, "k2", v))
             h.add("k2", "Quadratic term k2", self.k2, "L/min per Pa²", cd.K2_HINT)
-            self.lay.addWidget(h)
+            lay.addWidget(h)
 
-    def _coeffs(self) -> None:
-        self.card.edit(self.card.model.set_coeffs, self.coeffs.text())
-        self.coeffs.setText(self.card.model.coeffs_text())  # what was typed, tidied; or the old ones back
+    def load(self) -> None:
+        """Show the draft."""
+        m = self.card.model
+        d = m.draft
+        self.gain.set(d["calibration"]["gain"])
+        self.offset.set(d["calibration"]["offset"])
+        self.zero.set(d["zeroOffset"])
+        if self.card.cid == "pneumo":
+            fm = m.flow_model()
+            self.k1.set(fm["k1"])
+            self.k2.set(fm["k2"])
 
 
-# ---------------------------------------------------------------- reference points (zero/span and multi-point fit)
+# ---------------------------------------------------------------- zero and span (two reference points)
 
 
 class PointsCalibrator(QWidget):
-    def __init__(self, card: "ChannelCard", mode: str) -> None:
+    def __init__(self, card: "ChannelCard") -> None:
         super().__init__()
-        self.card, self.mode = card, mode
+        self.card = card
+        m = card.model
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        if mode == "zerospan":
-            lay.addWidget(label(steps_html(cd.zerospan_steps(card.cid)), "muted", wrap=True))
-        else:
-            lay.addWidget(label(cd.FIT_INTRO, "note", wrap=True))
-        self.table_holder = QVBoxLayout()
-        lay.addLayout(self.table_holder)
-        self.fit_buttons = []
-        for k, (deg, text, _) in enumerate(card.model.fits(mode)):
-            self.fit_buttons.append(button(text, lambda deg=deg: self._fit(deg), kind="primary" if k == 0 else ""))
-        self.compute = self.fit_buttons[0]  # "Compute line" (zero and span) or "Fit line"
-        add = [button("Add point", self._add, small=True)] if mode == "fit" else []
-        lay.addLayout(hbox(*add, *self.fit_buttons, stretch_end=True))
-        self.result = label("", "ok", wrap=True)
-        lay.addWidget(self.result)
-        self._build_table()
-
-    @property
-    def pts(self) -> list[dict]:
-        return self.card.model.pts[self.mode]
-
-    def _sync_buttons(self) -> None:
-        for b, (_, _, ok) in zip(self.fit_buttons, self.card.model.fits(self.mode)):
-            b.setEnabled(ok)
-
-    def _build_table(self) -> None:
-        clear_layout(self.table_holder)
-        m = self.card.model
+        lay.addWidget(label(steps_html(cd.zerospan_steps(card.cid)), "muted", wrap=True))
         t = table(["Point", f"Reference ({m.unit})", "Volts", ""])
-        for i, p in enumerate(self.pts):
+        self.volts: list[NumberEdit] = []
+        for i, p in enumerate(m.pts):
             t.insertRow(i)
-            t.setCellWidget(i, 0, label(m.point_name(self.mode, i)))
+            t.setCellWidget(i, 0, label(m.point_name(i)))
             er, ev = NumberEdit(p["ref"], width=100), NumberEdit(p["volts"], width=100)
             er.setAccessibleName(f"{p['label']} reference")
             ev.setAccessibleName(f"{p['label']} volts")
@@ -252,38 +168,35 @@ class PointsCalibrator(QWidget):
             t.setCellWidget(i, 1, er)
             t.setCellWidget(i, 2, ev)
             acts = QWidget()
-            items = [CaptureButton(self.card.engine, self.card.cid, lambda v, i=i, ev=ev: self._captured(i, v, ev), "Capture", self.card.toast)]
-            if m.can_remove_ref(self.mode):
-                items.append(button("Remove", lambda i=i: self._remove(i), small=True))
-            acts.setLayout(hbox(*items, stretch_end=True))
+            acts.setLayout(hbox(CaptureButton(card.engine, card.cid, lambda v, i=i: self._captured(i, v), "Capture", card.toast), stretch_end=True))
             t.setCellWidget(i, 3, acts)
+            self.volts.append(ev)
         fit_table_height(t)
-        self.table_holder.addWidget(t)
-        self._sync_buttons()
+        lay.addWidget(t)
+        self.compute = button("Compute line", self._compute, kind="primary")
+        lay.addLayout(hbox(self.compute, stretch_end=True))
+        self.result = label("", "ok", wrap=True)
+        lay.addWidget(self.result)
+        self._sync()
+
+    def _sync(self) -> None:
+        self.compute.setEnabled(self.card.model.can_compute())
 
     def _set(self, i: int, k: str, v: float) -> None:
-        self.card.model.set_ref(self.mode, i, k, v)
-        self._sync_buttons()
+        self.card.model.set_ref(i, k, v)
+        self._sync()
 
-    def _captured(self, i: int, volts: float, edit: NumberEdit) -> None:
-        v = self.card.model.capture_ref(self.mode, i, volts)
+    def _captured(self, i: int, volts: float) -> None:
+        v = self.card.model.capture_ref(i, volts)
         try:
-            edit.set(v)
+            self.volts[i].set(v)
         except RuntimeError:
-            pass  # the table was rebuilt during the 2 s
-        self._sync_buttons()
+            pass  # the page was rebuilt during the 2 s
+        self._sync()
 
-    def _add(self) -> None:
-        self.card.model.add_ref()
-        self._build_table()
-
-    def _remove(self, i: int) -> None:
-        self.card.model.remove_ref(i)
-        self._build_table()
-
-    def _fit(self, deg) -> None:
-        self.card.edit(self.card.model.fit, self.mode, deg, quiet=True)
-        self.result.setText(self.card.model.result[self.mode])
+    def _compute(self) -> None:
+        self.card.edit(self.card.model.compute_line, quiet=True)
+        self.result.setText(self.card.model.result)
 
 
 # ---------------------------------------------------------------- 3 L syringe
@@ -378,10 +291,9 @@ class ChannelCard(Card):
         self.group = QButtonGroup(self)
         self.stack = QStackedWidget()
         self.manual = ManualEditor(self)
-        self.zerospan = PointsCalibrator(self, "zerospan")
-        self.fit = PointsCalibrator(self, "fit")
+        self.zerospan = PointsCalibrator(self)
         self.syringe = SyringeCalibrator(self) if cid == "pneumo" else None
-        editors = {"manual": self.manual, "zerospan": self.zerospan, "fit": self.fit, "syringe": self.syringe}
+        editors = {"manual": self.manual, "zerospan": self.zerospan, "syringe": self.syringe}
         for i, (mid, text) in enumerate(cd.methods(cid)):
             b = QPushButton(text.upper().replace("&", "&&"))
             b.setCheckable(True)
@@ -484,13 +396,7 @@ class CalibrationPage(Page):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
         lay.addWidget(label("Calibration", "h2"))
-        lay.addWidget(
-            label(
-                cd.LEAD,
-                "lead",
-                wrap=True,
-            )
-        )
+        lay.addWidget(label(cd.LEAD, "lead", wrap=True))
         self.no_live = label(cd.NO_LIVE, "warn", wrap=True)
         self.file_cal = label(cd.FILE_CAL, "warn", wrap=True)
         lay.addWidget(self.no_live)
@@ -500,7 +406,6 @@ class CalibrationPage(Page):
                 button("Export calibration (JSON)", self._export),
                 button("Import calibration…", self._import),
                 button("Reset all to defaults", self._reset, kind="danger"),
-                label("Saved on this computer. Export a copy for your lab notebook.", "note"),
                 stretch_end=True,
             )
         )

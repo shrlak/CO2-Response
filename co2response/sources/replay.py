@@ -37,9 +37,6 @@ class ReplaySource(Source):
         self._clock = clock
         self._seq = session.seq.tolist()
         self._v = list(zip(session.v0.tolist(), session.v1.tolist(), session.v2.tolist()))
-        if len(session.v3) == session.n and session.n and bool((session.v3 == session.v3).any()):
-            # a fourth input was recorded (the oximeter): replay it too
-            self._v = [(a, b, c, d if d == d else 0.0) for (a, b, c), d in zip(self._v, session.v3.tolist())]  # type: ignore[misc]
         self._time_s = session.time_s.tolist()
         self._t0 = float(self._time_s[0]) if self._time_s else 0.0
         # the recording's own markers are replayed too, so a rebreathing test is

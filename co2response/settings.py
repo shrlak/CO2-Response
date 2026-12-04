@@ -137,24 +137,6 @@ class AlarmSettings:
 
 
 @dataclass
-class Spo2Settings:
-    """SpO2 as a safety channel: a pulse oximeter's analog output on the spare ADC
-    input. Off until an oximeter is connected.
-
-    TODO: the scaling is a placeholder (1 V = 100 %); set it from the oximeter's manual."""
-
-    enabled: bool = False
-    #: which value of each data line it is (the ADS1115's A3 is the fourth: 3)
-    index: int = 3
-    #: SpO2 % = gain x volts + offset
-    gain_pct_per_v: float = 100
-    offset_pct: float = 0
-    #: high-priority alarm when SpO2 stays below this for ``low_delay_sec``; 0 = off
-    low_pct: float = 90
-    low_delay_sec: float = 10
-
-
-@dataclass
 class CapnoSettings:
     """A Medtronic Capnostream 35 as the CO2 source: its CO2 waveform (20 Hz, Microstream
     sidestream sampling) replaces the board's own CO2 sensor, and is lined up with the
@@ -253,9 +235,6 @@ class SimSettings:
     #: share of the gap to a new EtCO2 closed each breath: 1 = the next breath is at the
     #: new value (the panel's default), 0.5 = halfway each breath (the original model)
     settle: float = 1
-    #: the subject's oxygen saturation, % (falls during apnea). Simulated only while
-    #: the SpO2 channel is switched on.
-    spo2: float = 98
     #: breath-to-breath variability of tidal volume, % (0 = every breath alike)
     variability_pct: float = 0
     #: simulated seconds per real second (1 = real time). Not part of a situation.
@@ -289,14 +268,12 @@ class Settings:
     co2_scale_max_mm_hg: float = 80
     #: flow panels ± full scale, L/min
     flow_scale_lpm: float = 60
-    show_raw_volts: bool = False
     trend_minutes: float = 30
     #: what the trend tab plots against time: 'etco2' | 'mv' | 'rr'
     trend_series: str = "etco2"
     processing: ProcessingOptions = field(default_factory=ProcessingOptions)
     alarms: AlarmSettings = field(default_factory=AlarmSettings)
     test: TestSettings = field(default_factory=TestSettings)
-    spo2: Spo2Settings = field(default_factory=Spo2Settings)
     capno: CapnoSettings = field(default_factory=CapnoSettings)
     flow_cable: FlowCableSettings = field(default_factory=FlowCableSettings)
     study_code: str = "STUDY-01"
@@ -356,17 +333,6 @@ def sanitize_processing(p: ProcessingOptions) -> ProcessingOptions:
         co2_delay_ms=_clamp(p.co2_delay_ms, 0, 5000, 0),
         ambient_temp_c=_clamp(p.ambient_temp_c, 0, 40, 22),
         rebreathing_gas_factor=_clamp(p.rebreathing_gas_factor, 0.5, 1.5, 1),
-    )
-
-
-def sanitize_spo2(o: Spo2Settings) -> Spo2Settings:
-    return dataclasses.replace(
-        o,
-        index=int(_clamp(o.index, 0, 7, 3)),
-        gain_pct_per_v=_clamp(o.gain_pct_per_v, -1000, 1000, 100) or 100,
-        offset_pct=_clamp(o.offset_pct, -500, 500, 0),
-        low_pct=_clamp(o.low_pct, 0, 100, 90),
-        low_delay_sec=_clamp(o.low_delay_sec, 0, 120, 10),
     )
 
 
@@ -440,7 +406,6 @@ class SettingsStore:
         s.alarms = sanitize_alarms(s.alarms)
         s.processing = sanitize_processing(s.processing)
         s.test = sanitize_test(s.test)
-        s.spo2 = sanitize_spo2(s.spo2)
         s.capno = sanitize_capno(s.capno)
         s.flow_cable = sanitize_flow_cable(s.flow_cable)
         if s.trend_series not in ("etco2", "mv", "rr"):

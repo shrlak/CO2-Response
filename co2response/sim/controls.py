@@ -54,7 +54,6 @@ GROUPS: tuple[Group, ...] = (
             Slider("fico2", "Inspired CO2", "mmHg", 0, 30, 1, "Sets FiCO2: the capnogram baseline between breaths."),
             Slider("obstruction_pct", "Airway obstruction", "%", 0, 100, 5, "Capnogram shape: 0 % square, 100 % slow-rising “shark fin”."),
             Slider("variability_pct", "Breath-to-breath variability", "% of VT", 0, 40, 1, "Real breaths differ: VT varies by this much (SD), breath length by half as much. The response plot then scatters around its line."),
-            Slider("spo2", "Oxygen saturation", "%", 70, 100, 1, "Sets SpO2 (shown when the SpO2 channel is on in Settings > Display & units). It also falls by itself after 20 s of apnea."),
         ),
     ),
     Group(

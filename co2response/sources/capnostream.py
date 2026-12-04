@@ -242,8 +242,7 @@ class SimulatedCapnostream(Source):
             out.append(f"CO2={mmhg:.1f}")
             if t - self._last_numbers >= 1.0:
                 self._last_numbers = t
-                spo2 = self.core.model.params.spo2
-                out.append(f"ETCO2={et:.0f} RR={rr:.0f} SPO2={spo2:.0f} PR=72")
+                out.append(f"ETCO2={et:.0f} RR={rr:.0f} SPO2=98 PR=72")
         return out
 
     def stop(self) -> None:

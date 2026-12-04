@@ -4,21 +4,21 @@ Every recording is saved as **one CSV file** that holds everything about the ses
 
 ## Saving
 
-1. Press **Record** on the monitor (or **Start recording** in **Settings > Data & recordings**).
-2. While it records, the file `co2r_<study code>_<YYYYMMDD-HHMMSS>.csv` is written to the sessions folder every second (**Documents/CO2-Response/sessions** unless you pick another one in **Data & recordings**). If the app crashes or the laptop restarts, at most the last second is lost; the next time the app opens it lists the recording as **Recovered**.
-3. Press **Stop rec**. The file is finished and listed in **Data & recordings**, where you can open, export, replay or delete it.
+1. Press **Record** on the monitor (or **Start recording** in **Settings > Recordings**).
+2. While it records, the file `co2r_<study code>_<YYYYMMDD-HHMMSS>.csv` is written to the sessions folder every second (**Documents/CO2-Response/sessions**, or `sessionsDir` in `settings.json`). If the app crashes or the laptop restarts, at most the last second is lost; the next time the app opens it lists the recording as **Recovered**.
+3. Press **Stop rec**. The file is finished and listed in **Settings > Recordings**, where you can open, export or delete it (replay is in **Settings > Connection**).
 
 The sessions folder holds the CSV files themselves plus a small `index.json` with each session's status and summary. Copy the CSVs to the lab's storage like any other data file.
 
 ## Importing
 
-**Settings > Data & recordings > Import session files…** (or drag files onto the Import card). Each file is checked as it is read; a CSV that is not a session file is rejected and nothing is kept. Imported sessions can be opened, replayed on the monitor and exported like recorded ones. Files made by earlier versions of the app import too (formats v1 to v3) and are written as v4 when exported. A v1 to v3 file has no breath-length column, so each breath's length is taken from the time between breath rows. Breaths in a v1/v2 file have no quality yet, so they are screened as they are read (for isolated EtCO2 jumps and impossible values; noise and partial breaths can only be judged live, from the samples).
+**Settings > Recordings > Import files…** (in the desktop app you can also drag files onto that page). Each file is checked as it is read; a CSV that is not a session file is rejected and nothing is kept. Imported sessions can be opened, replayed on the monitor and exported like recorded ones. Files made by earlier versions of the app import too (formats v1 to v3) and are written as v4 when exported. A v1 to v3 file has no breath-length column, so each breath's length is taken from the time between breath rows. Breaths in a v1/v2 file have no quality yet, so they are screened as they are read (for isolated EtCO2 jumps and impossible values; noise and partial breaths can only be judged live, from the samples).
 
 ### LabChart (PowerLab) text exports
 
 The same Import also takes a `.txt` exported from LabChart (File > Export > Text, with the time column, the header and the comments), so recordings made on the current CHOP setup can be analysed here and compared.
 
-- **Channels** are found by name and unit: a flow channel (L/s, mL/s or L/min) and an airway CO2 channel (mmHg, % or kPa; a transcutaneous CO2 channel is not taken for it). An SpO2 channel is kept if there is one. Other channels are ignored. A file without both a flow and a CO2 channel is rejected, with the channel names it does have.
+- **Channels** are found by name and unit: a flow channel (L/s, mL/s or L/min) and an airway CO2 channel (mmHg, % or kPa; a transcutaneous CO2 channel is not taken for it). Other channels (SpO2, transcutaneous CO2, ECG …) are ignored. A file without both a flow and a CO2 channel is rejected, with the channel names it does have.
 - **Flow direction:** inspiration is made positive, whichever way the export has it (decided from which half-cycle carries the low CO2).
 - **Comments** become markers at their times, so "Baseline", "Rebreathing" and "End" comments split the test the same way the test keys do.
 - **Blocks** (recording stopped and started) are joined on one time axis.
@@ -57,7 +57,7 @@ The monitor runs on the recording's own time while it replays, so the trends, th
 
 ## Continuing a recording (resume)
 
-A saved session can be picked up again and recorded on: **Open > Continue recording** in Data & recordings, **Settings > Connection > Continue recording a file…** (any session CSV, e.g. from another computer), or `co2response --resume file.csv` (with `--port`, `--sim` or `--tui`).
+A saved session can be picked up again and recorded on: **Open > Continue recording** in Settings > Recordings (import a CSV from another computer first), or `co2response --resume file.csv` (with `--port`, `--sim` or `--tui`).
 
 - The earlier session goes back on the monitor: its breaths in the trends and on the response graph (with breaths excluded by hand still excluded), its markers, so the test carries on in the phase it was in (a baseline continues as baseline; after **Start rebreathing** the response is fitted across both parts), and its continuous CO2 trace.
 - A new file `<name>_resumed.csv` is recorded: the whole earlier session (converted to v4 if it is older), a `# resumed_from,<file>` header line, then the new rows. **The earlier file is never changed.** Resuming a resumed file makes `<name>_resumed-2.csv`, and so on.
@@ -78,8 +78,8 @@ which prints it and writes `<name>_analysis.csv` (one row per number: `section, 
 | Section | What is in it |
 | --- | --- |
 | recording | file, study, source, firmware, length, samples, measured sample rate, gaps over 0.5 s (pauses, reconnects, a resume) and their total time, dropped samples, times resumed, alarms, markers with their times |
-| quality | breaths, and how many were `ok`, `noisy`, `artifact`, `outlier` or `excluded`; % of samples with no CO2 or flow; the flow's range and the % of samples at the SFM3300's ±250 L/min limit; the CO2 range; the lowest SpO2 |
-| set-up | **CO2 delay after expiration starts** (median of clean breaths: the sample line's delay plus ~0.1–0.3 s of dead space; set **Settings > Processing > CO2 delay** to (this − 0.2 s)), the delay already removed, the **flow bias** (net flow over a breath: a sidestream pump drawing through the flow sensor shows up here as its sample flow), inspired − expired volume % |
+| quality | breaths, and how many were `ok`, `noisy`, `artifact`, `outlier` or `excluded`; % of samples with no CO2 or flow; the flow's range and the % of samples at the SFM3300's ±250 L/min limit; the CO2 range |
+| set-up | **CO2 delay after expiration starts** (median of clean breaths: the sample line's delay plus ~0.1–0.3 s of dead space; set **Settings > General > CO2 signal delay** to (this − 0.2 s)), the delay already removed, the **flow bias** (net flow over a breath: a sidestream pump drawing through the flow sensor shows up here as its sample flow), inspired − expired volume % |
 | phase: before the test / baseline / rebreathing / after the test | breaths, span, and the mean and SD of EtCO2, RR, VT, MV (each breath's own), Ti, Te, Ti/Ttot, mean inspiratory flow (VT/Ti) and the capnogram's phase III slope; the CVs of VT and RR |
 | response | the slope (each breath's own MV against its EtCO2, the breaths the report fits), its standard error and 95 % confidence interval (Student t), r, r², breaths fitted, x-intercept, baseline EtCO2 and MV, breaths excluded and left out, the EtCO2 rise during rebreathing (mmHg/min) and the EtCO2 range fitted, the rebreathing length |
 
@@ -121,7 +121,7 @@ time_s,wall_time_iso,t_ms,seq,v0,v1,v2,v3,co2_mmHg,co2_pct,flow_lpm,pneumo_pa,pn
 ```
 
 - Lines starting with `#` are metadata. Free text never contains `#`, so `comment='#'` readers are safe.
-- **Every row has the same 25 columns.** One row per sample. `v3`, `spo2_pct`, `period_s` and `vte_ml` are new in v4.
+- **Every row has the same 25 columns.** One row per sample. `v3`, `spo2_pct`, `period_s` and `vte_ml` are new in v4. `v3` and `spo2_pct` are always empty now (they held an optional oximeter, since removed) and are kept so the layout stays the same.
 - **Breath columns** (`breath` to `breath_quality`) are filled only on the sample where that breath ended; they are empty on other rows.
 - **`breath_quality`** is the result of the breath screen: `ok`, `noisy`, `artifact` or `outlier` (see [Noise removal](#noise-removal)). Only `ok` breaths count in the numbers, the trend, the response plot and the EtCO2 alarms. The others stay in the file so nothing is lost. A breath the operator took out of the response fit by hand reads back as `excluded` (see `BREATH_EXCLUDED` below).
 - **`period_s`** is the breath's own length (from the start of its inspiration to the start of the next). **`vte_ml`** is its expired volume, which should match `vt_ml` (the inspired volume); a difference means a leak or a drifted pneumotach zero.
@@ -129,7 +129,7 @@ time_s,wall_time_iso,t_ms,seq,v0,v1,v2,v3,co2_mmHg,co2_pct,flow_lpm,pneumo_pa,pn
 - **`# test`** holds how the response is analysed (`responseSkipSec`: the seconds of rebreathing left out of the fit; `calibrationBreaths` and `calibrationSec`: the calibration at the start of rebreathing, see [Ventilatory response](#ventilatory-response)) and the subject's height, weight and age if they were entered (never a name, MRN or date of birth).
 - **`event`** holds alarms (`ALARM_START`, `ALARM_ACKNOWLEDGED`, `ALARM_SILENCED`, `ALARM_RESOLVED`, `ALARM_CLEARED`, `ALARM_REARMED`), markers (`MARK <label>`, and `MARK_RENAMED <id> <label>` when a marker placed with the M key is labelled), breaths found to be isolated jumps one breath later (`BREATH_REJECTED <n> outlier: <reason>`, which overrides that breath's `breath_quality`), breaths taken out of the response fit by hand or put back (`BREATH_EXCLUDED <n> manual`, `BREATH_INCLUDED <n>`), a recording continued from a saved file (`RECORDING_RESUMED from=<file> gap_s=<s> source=<source>`, see [Continuing a recording](#continuing-a-recording-resume)), a stale calibration at the start (`CALIBRATION_STALE …`), the valve output (`VALVE BAG`, `VALVE AIR (automatic stop: stop limit)`, `EMERGENCY_STOP`), connections, device errors and calibration changes and simulation speed changes (`SIM_SPEED 5`) on the row where they happened. Several on one row are joined with ` | `. An event while no data was flowing gets a row with only `time_s`, `wall_time_iso` and `event`.
 - **`time_s`** is seconds since the recording started, from the Arduino's clock, so samples are exactly 1/rate apart. `wall_time_iso` is the same instant on the computer's clock. `t_ms` and `seq` are the raw device clock and 16-bit sequence number (gaps in `seq` are dropped samples). A simulator recording made at a faster simulation speed (2×–10×) says so on its `source` line, e.g. `Simulator (5× speed)`; its `time_s` and `wall_time_iso` follow the simulated clock, so they run that much faster than the real time of day.
-- `v0`–`v2` are the raw values as the device sent them: ADC volts (CO2, flow, pneumotach) for the ADC board; CO2 in % and flow in L/min for the Uno R4 board, whose `v2` is the **airway pressure in cmH2O** from the pressure sensor in the flow cable's clip-on cap (the `FLOW_SENSOR … PRESSURE=… v2=cmH2O` event says so; empty without the cable; 9999 = no reading). All are untouched by any noise removal, so the session can be re-processed later with a different calibration or different cleaning. `v3` is the fourth input's volts and `spo2_pct` the oxygen saturation from it; both are empty unless an oximeter is connected (**SpO2 channel connected** in Settings > Display & units), and the header then has a `# spo2,{…}` line with its scaling and alarm limit.
+- `v0`–`v2` are the raw values as the device sent them: ADC volts (CO2, flow, pneumotach) for the ADC board; CO2 in % and flow in L/min for the Uno R4 board, whose `v2` is the **airway pressure in cmH2O** from the pressure sensor in the flow cable's clip-on cap (the `FLOW_SENSOR … PRESSURE=… v2=cmH2O` event says so; empty without the cable; 9999 = no reading). All are untouched by any noise removal, so the session can be re-processed later with a different calibration or different cleaning. `v3` and `spo2_pct` are empty; files from earlier versions may have them filled, with a `# spo2,{…}` header line, and still open.
 - The calibrated columns (`co2_mmHg` … `pneumo_lpm`) are the cleaned signal: spikes removed and low-pass filtered, as shown on the monitor. Because the spike filter looks 3 samples ahead, they lag the raw volts by 30 ms at 100 Hz; `time_s` is the time of the raw sample.
 
 | Column | Unit |
@@ -149,10 +149,10 @@ time_s,wall_time_iso,t_ms,seq,v0,v1,v2,v3,co2_mmHg,co2_pct,flow_lpm,pneumo_pa,pn
 
 Noise is removed before anything is interpreted, both live and when a recording is analysed. The steps run in this order:
 
-1. **Spike removal** (Hampel filter, **Remove spikes** in Settings > Display & units). Each sample is compared with the median of the 7 samples around it. If it is more than 3.5 robust standard deviations away, it is replaced with that median. Single glitchy samples (ADC hiccups, electrical pickup, a bumped cable) disappear. Real fast changes such as the capnogram upstroke are kept, because the median follows a monotonic edge. Adds 30 ms of delay. No samples are dropped.
-2. **Low-pass filter**: a 2nd-order Butterworth at 10 Hz (adjustable) on every channel.
+1. **Spike removal** (Hampel filter; `processing.despike` in `settings.json`). Each sample is compared with the median of the 7 samples around it. If it is more than 3.5 robust standard deviations away, it is replaced with that median. Single glitchy samples (ADC hiccups, electrical pickup, a bumped cable) disappear. Real fast changes such as the capnogram upstroke are kept, because the median follows a monotonic edge. Adds 30 ms of delay. No samples are dropped.
+2. **Low-pass filter**: a 2nd-order Butterworth at 10 Hz (`processing.filterHz`) on every channel.
 3. **Breath detection** on the cleaned flow (or CO2) signal.
-4. **Breath screen** (**Leave noisy breaths out**). Each finished breath is checked and given a `breath_quality`:
+4. **Breath screen** (`processing.rejectBadBreaths`). Each finished breath is checked and given a `breath_quality`:
 
 | Quality | Meaning |
 | --- | --- |

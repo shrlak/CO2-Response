@@ -19,7 +19,6 @@ from .channels import DEFAULT_CHANNELS, clone_channels
 from .jsfmt import precision
 from .processing.calibration import (
     apply_calibration,
-    fit_polynomial,
     pneumo_flow,
     syringe_k1,
     two_point_linear,
@@ -35,25 +34,20 @@ SPAN_DEFAULT = {
     "flow": ("No flow", 0.0, "Reference flow", 30.0),
     "pneumo": ("No flow (ΔP = 0)", 0.0, "Reference pressure", 200.0),
 }
-TYPES = [("linear", "Linear"), ("polynomial", "Polynomial"), ("table", "Lookup table")]
 #: a capture averages the live voltage for this long, s
 CAPTURE_SEC = 2
 CAPTURE_TIP = "Average the live voltage for 2 seconds"
 CAPTURING = "Capturing 2 s…"
 
 LEAD = (
-    "Each channel turns the ADC voltage into a reading. Type the numbers in by hand, or capture live readings against references (room air and calibration gas, "
-    "a reference flowmeter, a 3 L syringe). The preview updates as you edit; nothing changes on the monitor until you press Save."
+    "Each channel turns its raw reading into a value with a straight line: value = gain × raw + offset, minus the zero offset. "
+    "Type the gain and offset in, or capture two reference readings and let the app draw the line. Nothing changes on the monitor until you press Save."
 )
 NO_LIVE = "No live data. You can still enter calibrations by hand; capturing readings needs a connected device or the simulator."
 FILE_CAL = "A replay is running with the calibration stored in its file. Changes saved here apply after the replay ends."
 LINEAR_HINT = "value = gain × volts + offset"
-COEFFS_LABEL = "Coefficients c0, c1, c2, …"
-COEFFS_ERROR = "Enter numbers separated by commas, lowest order first."
-TABLE_NOTE = "Values between points are interpolated; outside the table the end segments are extended."
 ZERO_HINT = "Subtracted after the calibration. Set it by hand or with the button below."
 K2_HINT = "flow = k1·ΔP + k2·ΔP·|ΔP|. Leave k2 at 0 for a linear (Fleisch-type) pneumotach."
-FIT_INTRO = "Capture three or more readings across the range you will measure, then fit a line, a quadratic, or use the points as a lookup table. You can also type volts in by hand."
 SYRINGE_STEPS = [
     "Zero the pneumotach with no flow (Enter values → Zero now), and save.",
     "Connect the calibration syringe with the plunger fully out.",
@@ -63,12 +57,6 @@ SYRINGE_STEPS = [
 NO_STROKE = "No pneumotach data arrived. Connect the device first."
 DEFAULTS_LOADED = "Default values loaded. Save to apply."
 RESET_DONE = "All channels reset to the defaults."
-
-#: the buttons under the reference points: (degree, label, points needed)
-FITS: dict[str, list[tuple[Any, str, int]]] = {
-    "zerospan": [(1, "Compute line", 2)],
-    "fit": [(1, "Fit line", 2), (2, "Fit quadratic", 3), ("table", "Use as lookup table", 2)],
-}
 
 
 def utc_now() -> str:
@@ -81,7 +69,7 @@ def digits_for(unit: str) -> int:
 
 def methods(cid: str) -> list[tuple[str, str]]:
     """The ways to calibrate a channel, as (id, tab label)."""
-    out = [("manual", "Enter values"), ("zerospan", "Zero & span" if cid == "co2" else "Two-point"), ("fit", "Multi-point fit")]
+    out = [("manual", "Enter values"), ("zerospan", "Zero & span" if cid == "co2" else "Two-point")]
     return out + [("syringe", "3 L syringe")] if cid == "pneumo" else out
 
 
@@ -121,13 +109,10 @@ class CalDraft:
         self.draft: dict = copy.deepcopy(saved)
         a, ra, b, rb = SPAN_DEFAULT[cid]
         nan = math.nan
-        #: the reference points of the two capture methods
-        self.pts: dict[str, list[dict]] = {
-            "zerospan": [{"label": a, "ref": ra, "volts": nan}, {"label": b, "ref": rb, "volts": nan}],
-            "fit": [{"label": "Point 1", "ref": ra, "volts": nan}, {"label": "Point 2", "ref": rb / 2, "volts": nan}, {"label": "Point 3", "ref": rb, "volts": nan}],
-        }
-        #: what the last fit of each method said
-        self.result = {"zerospan": "", "fit": ""}
+        #: the two reference points of zero and span (A and B)
+        self.pts: list[dict] = [{"label": a, "ref": ra, "volts": nan}, {"label": b, "ref": rb, "volts": nan}]
+        #: what the last Compute line said
+        self.result = ""
         #: syringe stroke (pneumotach only)
         self.volume = 3.0
         self.stroke: tuple[float, float, float] | None = None  # ∫ΔP dt, ∫ΔP|ΔP| dt, seconds
@@ -213,65 +198,9 @@ class CalDraft:
 
     # ---------- typed in by hand
 
-    def switch_type(self, t: str) -> bool:
-        """Change the kind of calibration, keeping the curve where it can be kept."""
-        cal = self.draft["calibration"]
-        if t == cal["type"]:
-            return False
-
-        def y(v: float) -> float:
-            return apply_calibration(cal, v)
-
-        new: dict
-        if t == "linear":
-            new = {"type": "linear", "gain": precision(y(1) - y(0), 6), "offset": precision(y(0), 6)}
-        elif t == "polynomial":
-            new = {"type": "polynomial", "coeffs": [cal["offset"], cal["gain"]] if cal["type"] == "linear" else [precision(y(0), 6), precision(y(1) - y(0), 6)]}
-        else:
-            new = {"type": "table", "points": [[v, precision(y(v), 6)] for v in (0, 1.25, 2.5, 3.75, 5)]}
-        self.update(calibration=new)
-        return True
-
     def set_number(self, key: str, v: float) -> None:
-        """Gain or offset of a linear calibration."""
+        """Gain or offset of the calibration line."""
         self.update(calibration={**self.draft["calibration"], key: v})
-
-    def coeffs_text(self) -> str:
-        return ", ".join(f"{c:g}" for c in self.draft["calibration"]["coeffs"])
-
-    def set_coeffs(self, text: str) -> None:
-        try:
-            c = [float(x) for x in text.replace(",", " ").split()]
-        except ValueError:
-            c = []
-        if not c or not all(math.isfinite(x) for x in c):
-            raise ValueError(COEFFS_ERROR)
-        self.update(calibration={"type": "polynomial", "coeffs": c})
-
-    def _table(self, pts: list) -> None:
-        self.update(calibration={"type": "table", "points": pts})
-
-    def set_point(self, i: int, j: int, x: float) -> None:
-        """Volts (``j`` 0) or value (``j`` 1) of lookup-table row ``i``. A row that has
-        gone meanwhile (a capture finishes 2 s after it was started) is left alone."""
-        pts = copy.deepcopy(self.draft["calibration"].get("points", []))
-        if 0 <= i < len(pts):
-            pts[i][j] = x
-            self._table(pts)
-
-    def capture_point(self, i: int, volts: float) -> None:
-        self.set_point(i, 0, round(volts, 4))
-
-    def can_remove_point(self) -> bool:
-        return len(self.draft["calibration"].get("points", [])) > 2
-
-    def remove_point(self, i: int) -> None:
-        self._table([p for k, p in enumerate(self.draft["calibration"]["points"]) if k != i])
-
-    def add_point(self) -> None:
-        pts = copy.deepcopy(self.draft["calibration"]["points"])
-        pts.append([pts[-1][0] + 0.5, pts[-1][1]])
-        self._table(pts)
 
     def set_zero(self, v: float) -> None:
         self.update(zeroOffset=v)
@@ -286,65 +215,38 @@ class CalDraft:
         """k1 or k2 of the pneumotach's pressure-to-flow model."""
         self.update(flowModel={**self.flow_model(), key: v})
 
-    # ---------- reference points (zero and span, multi-point fit)
+    # ---------- zero and span: a line through two reference points
 
-    def point_name(self, mode: str, i: int) -> str:
-        p = self.pts[mode][i]
-        return f"{'AB'[i]} · {p['label']}" if mode == "zerospan" else p["label"]
+    def point_name(self, i: int) -> str:
+        return f"{'AB'[i]} · {self.pts[i]['label']}"
 
-    def ready(self, mode: str) -> list[dict]:
+    def ready(self) -> list[dict]:
         """The points that have both a reference and a voltage."""
-        return [p for p in self.pts[mode] if math.isfinite(p["volts"]) and math.isfinite(p["ref"])]
+        return [p for p in self.pts if math.isfinite(p["volts"]) and math.isfinite(p["ref"])]
 
-    def set_ref(self, mode: str, i: int, key: str, v: float | None) -> None:
-        """A point's reference (``key`` "ref") or volts. A point that has gone meanwhile
-        is left alone."""
-        if 0 <= i < len(self.pts[mode]):
-            self.pts[mode][i][key] = math.nan if v is None else v
+    def set_ref(self, i: int, key: str, v: float | None) -> None:
+        """A point's reference (``key`` "ref") or volts."""
+        if 0 <= i < len(self.pts):
+            self.pts[i][key] = math.nan if v is None else v
 
-    def capture_ref(self, mode: str, i: int, volts: float) -> float:
+    def capture_ref(self, i: int, volts: float) -> float:
         v = round(volts, 4)
-        self.set_ref(mode, i, "volts", v)
+        self.set_ref(i, "volts", v)
         return v
 
-    def add_ref(self) -> None:
-        pts = self.pts["fit"]
-        pts.append({"label": f"Point {len(pts) + 1}", "ref": math.nan, "volts": math.nan})
+    def can_compute(self) -> bool:
+        return len(self.ready()) == 2
 
-    def can_remove_ref(self, mode: str) -> bool:
-        return mode == "fit" and len(self.pts["fit"]) > 2
-
-    def remove_ref(self, i: int) -> None:
-        del self.pts["fit"][i]
-
-    def fits(self, mode: str) -> list[tuple[Any, str, bool]]:
-        """The fit buttons of a method: (degree, label, whether there are enough points)."""
-        n = len(self.ready(mode))
-        return [(deg, text, n >= need) for deg, text, need in FITS[mode]]
-
-    def fit(self, mode: str, deg: Any) -> str:
-        """Put a calibration through the ready points into the draft: ``deg`` 1 (a
-        line), 2 (a quadratic) or "table". Returns what was done and how well it fits;
-        ``ValueError`` if the points cannot be fitted."""
-        ready = self.ready(mode)
+    def compute_line(self) -> str:
+        """Put the line through the two points into the draft. Returns what was done;
+        ``ValueError`` if the two readings cannot make a line."""
+        a, b = self.pts
         u = self.unit
-        self.result[mode] = ""
-        cal: dict
-        if str(deg) == "table":
-            cal, how = {"type": "table", "points": sorted([[p["volts"], p["ref"]] for p in ready])}, f"Lookup table from {len(ready)} points"
-        elif int(deg) == 1 and len(ready) == 2:
-            gain, offset = two_point_linear(ready[0]["volts"], ready[0]["ref"], ready[1]["volts"], ready[1]["ref"])
-            cal, how = {"type": "linear", "gain": precision(gain, 7), "offset": precision(offset, 7)}, f"Line through 2 points: gain {gain:.5g} {u}/V, offset {offset:.5g} {u}"
-        else:
-            c = [precision(x, 7) for x in fit_polynomial([(p["volts"], p["ref"]) for p in ready], int(deg))]
-            if int(deg) == 1:
-                cal, how = {"type": "linear", "gain": c[1], "offset": c[0]}, f"Least-squares line through {len(ready)} points"
-            else:
-                cal, how = {"type": "polynomial", "coeffs": c}, f"Quadratic fit through {len(ready)} points"
-        self.update(calibration=cal, zeroOffset=0)
-        err = max(abs(apply_calibration(cal, p["volts"]) - p["ref"]) for p in ready)
-        self.result[mode] = f"{how}. Largest error at the reference points: {err:.{digits_for(u)}f} {u}. Review the preview above, then Save."
-        return self.result[mode]
+        self.result = ""
+        gain, offset = two_point_linear(a["volts"], a["ref"], b["volts"], b["ref"])
+        self.update(calibration={"type": "linear", "gain": precision(gain, 7), "offset": precision(offset, 7)}, zeroOffset=0)
+        self.result = f"Line through 2 points: gain {gain:.5g} {u}/V, offset {offset:.5g} {u}. Check the preview above, then Save."
+        return self.result
 
     # ---------- the 3 L syringe (pneumotach)
 
