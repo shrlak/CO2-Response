@@ -96,7 +96,7 @@ The whole monitor is drawn in the terminal, so it works in the terminal panel of
 - the CO2 and flow waveforms, sweeping like a bedside monitor, as thin smooth lines like the web page's
 - EtCO2, RR, live flow, VT and MV in large digits in the web page's font, all one size, with alarm colours, and the alarm messages above
 - the test phase and timer
-- the **ventilatory response graph**: each breath's own minute ventilation against its EtCO2, baseline breaths hollow (○), rebreathing breaths filled (●), a smooth curve with the least-squares line dashed under it (the curve runs through the baseline and the whole of rebreathing, so it starts flat and rises from the baseline like a ventilatory response; it is a robust, monotone penalized spline whose smoothness is chosen from the breaths themselves; erratic breaths do not drag it and it never runs the wrong way. It is always curved: the smoothing cannot stiffen into a straight line, and it bows at least 8 % of its rise away from the straight line between its ends, towards the way the breaths bend (steepening unless they flatten). The slope and r are always those of the straight least-squares line, which stays dashed under it. The PDF report draws the same curve and writes the time of the recording (m:s) beside the points, every point when there are few), and the labels "Response slope = … (L/min)/mmHg · r = …" and "Baseline Ave = … mmHg · MV = … L/min"
+- the **ventilatory response graph**: each breath's own minute ventilation against its EtCO2, baseline breaths hollow (○), rebreathing breaths filled (●), a smooth curve with the least-squares line dashed under it (the curve runs through the baseline and the whole of rebreathing, so it starts flat and rises from the baseline like a ventilatory response; it is a robust, monotone penalized spline whose smoothness is chosen from the breaths themselves; erratic breaths do not drag it and it never runs the wrong way. It is always curved: the smoothing cannot stiffen into a straight line, and it bows at least 8 % of its rise away from the straight line between its ends, towards the way the breaths bend (steepening unless they flatten). The slope and r are always those of the straight least-squares line, which stays dashed under it. The PDF report draws the same curve and writes the time of the recording (m:s) beside the points, every point when there are few), and the labels "Response slope = … (L/min)/mmHg · r = …" and "Baseline Ave = … mmHg · MV = … L/min" (the PDF adds the slope's 95 % confidence interval and r² under the slope)
 - a table of the last breaths: EtCO2, VT, the breath's own RR and MV (MV = VT × RR = VT × 60 / breath length)
 
 **Pictures, like the web page.** In a terminal that can show images, the waveforms, the number tiles and the graphs are drawn as smooth pictures in the web page's colours and font (Barlow), instead of with text characters. The app finds out by itself (`--graphics auto`, the default). These terminals can:
@@ -736,8 +736,8 @@ The breath screen gives each breath a quality:
 | --- | --- |
 | `ok` | Used everywhere |
 | `noisy` | Signal-to-noise ratio below 8. The noise is measured during that breath, before filtering, from sample-to-sample second differences (median \|Δ²\|/1.65, which ignores the slow breathing itself). It is compared with the breath's CO2 amplitude, or with its peak flow. |
-| `artifact` | A partial breath with no alveolar plateau (less than 10 % of expiration within 90 % of EtCO2: a shallow breath, cough or kinked sample line); an impossible EtCO2 (outside −2 to 120 mmHg); no inspiration (VT under 1 mL); or inspiratory flow beyond the sensor's range for more than 20 ms (the volume under-reads) |
-| `outlier` | An isolated EtCO2 jump. It is more than 5 mmHg, and 3 robust SDs of the recent breath-to-breath change, away from both the breath before and the breath after, in the same direction. A real step change (the start of rebreathing) is kept, because the next breath stays at the new level. Outliers are known one breath later, so they are recorded as a `BREATH_REJECTED` event. |
+| `artifact` | A partial breath: no alveolar plateau (less than 10 % of expiration within 90 % of EtCO2) **and** an EtCO2 that under-reads, more than 5 mmHg (or 12 %) below the median of the last 8 breaths (a shallow breath, cough or kinked sample line). A breath without a clear plateau whose EtCO2 agrees with the breaths around it is kept: a sidestream sensor's rounded capnogram, or a CO2 delay not yet entered, puts the plateau partly outside the flow's expiration, and that alone once left out about half of all normal breaths. The first two breaths of a recording, with nothing to compare with, are judged by the plateau alone. Also: an impossible EtCO2 (outside −2 to 120 mmHg); no inspiration (VT under 1 mL); or inspiratory flow beyond the sensor's range for more than 0.1 s (the volume under-reads) |
+| `outlier` | An isolated EtCO2 jump. It is more than 8 mmHg, and 3 robust SDs of the recent breath-to-breath change, away from both the breath before and the breath after, in the same direction. Smaller dips and peaks are the ordinary variation of normal breathing and are kept. A real step change (the start of rebreathing) is kept, because the next breath stays at the new level. Outliers are known one breath later, so they are recorded as a `BREATH_REJECTED` event. |
 
 Breaths that are not `ok`:
 
@@ -759,7 +759,7 @@ Both layers are on by default and can be switched off in `settings.json` (`proce
 
 If there is no valid flow signal, detection falls back to the capnogram: a breath ends when CO2 drops from above half the last EtCO2 to below 30 % of it.
 
-A flow dropout shorter than 0.5 s is bridged with the last valid value instead of restarting detection. The usual cause is a hard breath taking the sensor past its range (the sample sits at the ADC rail). Without the bridge every such breath would be lost, and the monitor would call it apnea. A breath whose inspiration was bridged is then left out as an artifact, because its volume under-reads.
+A flow dropout shorter than 0.5 s is bridged with the last valid value instead of restarting detection. The usual cause is a hard breath taking the sensor past its range (the sample sits at the ADC rail). Without the bridge every such breath would be lost, and the monitor would call it apnea. A breath whose inspiration was bridged for more than 0.1 s is then left out as an artifact, because its volume under-reads.
 
 **Per-breath values:**
 
@@ -880,7 +880,7 @@ A long recording is read in small steps, so the monitor keeps polling the device
 
 - the whole session, the per-breath table (with a `quality` column) or the alarms/events table
 - any of these for the whole session or just the zoomed range
-- the **CO2 response report** as a PDF: the results, the response plot, EtCO2 and MV against time, how it was measured, and a table of every breath saying how it was used. The desktop app, the browser and `python -m co2response --report file.csv` make the same report, with a small PDF writer inside the app (nothing to install).
+- the **CO2 response report** as a PDF: the results (the slope with its 95 % confidence interval, r and r²), the response plot, EtCO2 and MV against time, how it was measured, and a table of every breath saying how it was used. The desktop app, the browser and `python -m co2response --report file.csv` make the same report, with a small PDF writer inside the app (nothing to install).
 
 **Analysis in Python:**
 
@@ -1207,7 +1207,7 @@ These are the values the app uses until the [open questions](docs/open-questions
 
   All of these are assumptions to confirm with CHOP and the mentors.
 - **Volumes:** as measured, with no BTPS correction and no bag-gas factor unless those are switched on. Which convention to report is a clinical decision.
-- **Noise screen:** a signal-to-noise ratio of 8, a plateau over 10 % of expiration, and outliers over 5 mmHg. These were tuned on simulated data only. Check them against the first real recordings with `--all-breaths` and adjust them in `co2response/processing/denoise.py` if good breaths are being left out.
+- **Noise screen:** a signal-to-noise ratio of 8; a breath without a plateau is partial only if its EtCO2 is also more than 5 mmHg (12 %) under the recent breaths'; outliers over 8 mmHg; flow out of range for over 0.1 s. Loosened after it left out too many normal breaths (the plateau rule, with a sidestream sensor's delay and rounded capnogram). The signal-to-noise ratio stays at 8: noise that trips it already lifts EtCO2 by about 7 mmHg. Check them against real recordings with `--all-breaths` and adjust them in `co2response/processing/denoise.py` if good breaths are still being left out.
 - **Barometric pressure:** 760 mmHg by default; Pittsburgh is usually near 735 mmHg. Set the lab's value in Settings > General.
 - **LabChart import:** written from LabChart's documented text-export layout. Not yet tried on a real CHOP export.
 

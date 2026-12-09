@@ -29,7 +29,7 @@ from typing import Iterable
 
 import numpy as np
 
-from ..processing.metrics import linear_fit, test_window
+from ..processing.metrics import linear_fit, slope_stats, t95, test_window  # noqa: F401  (t95: imported from here too)
 from .report import breath_phases, session_response
 from .session_file import BreathRec, ParsedSession, dropped_samples, session_markers
 
@@ -116,30 +116,6 @@ def _median(xs: Iterable[float]) -> float:
         return NAN
     k = len(v) // 2
     return v[k] if len(v) % 2 else (v[k - 1] + v[k]) / 2
-
-
-#: two-sided 95 % Student t for 1..30 degrees of freedom (beyond: 1.96)
-_T95 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042]
-
-
-def t95(dof: int) -> float:
-    if dof < 1:
-        return NAN
-    return _T95[dof - 1] if dof <= len(_T95) else 1.96
-
-
-def slope_stats(xs: list[float], ys: list[float]) -> tuple[float, float, float, float, float]:
-    """OLS slope, its standard error, the 95 % CI half-width, r², and n."""
-    n = min(len(xs), len(ys))
-    fit = linear_fit(xs, ys)
-    if fit is None or n < 3:
-        return NAN, NAN, NAN, NAN, float(n)
-    mx = sum(xs[:n]) / n
-    sxx = sum((x - mx) ** 2 for x in xs[:n])
-    resid = [y - (fit.slope * x + fit.intercept) for x, y in zip(xs[:n], ys[:n])]
-    s2 = sum(r * r for r in resid) / (n - 2)
-    se = math.sqrt(s2 / sxx) if sxx > 0 else NAN
-    return fit.slope, se, t95(n - 2) * se, fit.r2, float(n)
 
 
 # ---------------------------------------------------------------- per-breath timing

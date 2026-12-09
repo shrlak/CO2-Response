@@ -88,6 +88,37 @@ def linear_fit(xs: Sequence[float], ys: Sequence[float]) -> Fit | None:
     return Fit(slope, intercept, r2)
 
 
+#: two-sided 95 % Student t for 1..30 degrees of freedom
+_T95 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042]
+_Z975 = 1.959964
+
+
+def t95(dof: int) -> float:
+    """Two-sided 95 % Student t. Beyond the table, the Cornish-Fisher expansion about
+    the normal 1.96 (within 0.0001 from 31 degrees of freedom on; 2.003 at 56)."""
+    if dof < 1:
+        return NAN
+    if dof <= len(_T95):
+        return _T95[dof - 1]
+    z, v = _Z975, float(dof)
+    return z + (z**3 + z) / (4 * v) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * v**2) + (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / (384 * v**3)
+
+
+def slope_stats(xs: Sequence[float], ys: Sequence[float]) -> tuple[float, float, float, float, float]:
+    """OLS slope, its standard error, the 95 % CI half-width (Student t, n − 2 degrees
+    of freedom), r², and n."""
+    n = min(len(xs), len(ys))
+    fit = linear_fit(xs, ys)
+    if fit is None or n < 3:
+        return NAN, NAN, NAN, NAN, float(n)
+    mx = sum(xs[:n]) / n
+    sxx = sum((x - mx) ** 2 for x in xs[:n])
+    resid = [y - (fit.slope * x + fit.intercept) for x, y in zip(xs[:n], ys[:n])]
+    s2 = sum(r * r for r in resid) / (n - 2)
+    se = math.sqrt(s2 / sxx) if sxx > 0 else NAN
+    return fit.slope, se, t95(n - 2) * se, fit.r2, float(n)
+
+
 # ---------- ventilatory response to CO2 (Read's rebreathing method)
 
 #: a marker whose label contains this word (any case) marks the start of rebreathing
@@ -205,6 +236,19 @@ class CO2Response:
     @property
     def slope(self) -> float:
         return self.fit.slope if self.fit else NAN
+
+    @property
+    def r2(self) -> float:
+        """r², the share of the breath-to-breath variation in MV the line explains."""
+        return self.fit.r2 if self.fit else NAN
+
+    def slope_ci95(self) -> tuple[float, float, float]:
+        """The slope's 95 % confidence interval and standard error: (low, high, SE).
+        NaN without a fit; with exactly 3 breaths the interval is very wide (t = 12.7)."""
+        slope, se, half, _, _ = slope_stats([p.etco2 for p in self.rebreathing], [p.mv for p in self.rebreathing])
+        if not math.isfinite(half):
+            return NAN, NAN, NAN
+        return slope - half, slope + half, se
 
 
 def co2_response(

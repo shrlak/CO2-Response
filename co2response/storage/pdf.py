@@ -13,7 +13,7 @@ from typing import Sequence
 FONTS = {"regular": ("F1", "Helvetica"), "bold": ("F2", "Helvetica-Bold"), "mono": ("F3", "Courier"), "mono-bold": ("F4", "Courier-Bold")}
 LETTER = (612.0, 792.0)
 #: approximate widths of Helvetica glyphs, in thousandths of the font size
-_NARROW = {" ": 278, ".": 278, ",": 278, ":": 278, ";": 278, "i": 222, "l": 222, "j": 222, "I": 278, "'": 191, "|": 260, "-": 333, "(": 333, ")": 333, "f": 278, "t": 278, "r": 333, "/": 278}
+_NARROW = {" ": 278, ".": 278, ",": 278, ":": 278, ";": 278, "i": 222, "l": 222, "j": 222, "I": 278, "'": 191, "|": 260, "-": 333, "(": 333, ")": 333, "f": 278, "t": 278, "r": 333, "/": 278, "²": 333, "±": 584}
 _WIDE = {"m": 833, "w": 722, "M": 833, "W": 944, "%": 889, "@": 1015}
 
 Color = Sequence[float]

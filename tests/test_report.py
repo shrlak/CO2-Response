@@ -67,6 +67,10 @@ def test_report_lines_and_text(sample):
     assert lines["Test phases"] == "baseline from 0:20; rebreathing from 1:00; ended at 2:50 (1:50 of rebreathing)"
     assert lines["Baseline"].startswith("EtCO2 38.0 mmHg, MV 7.4")
     assert lines["Response slope"].endswith("L/min per mmHg") and "n = " in lines["Correlation r"]
+    lo, hi, se = r.response.slope_ci95()
+    assert lo < r.response.slope < hi and hi - r.response.slope == pytest.approx(r.response.slope - lo) and se > 0
+    assert lines["95 % CI of slope"].startswith(f"{lo:.3f} to {hi:.3f} L/min per mmHg") and f"t with {len(r.response.rebreathing) - 2} df" in lines["95 % CI of slope"]
+    assert lines["r²"].startswith(f"{r.response.r2:.3f}") and r.response.r2 == pytest.approx(r.response.r**2)
     assert "2 rejected by the noise screen" in lines["Breaths"] and "not fitted (first 30 s of rebreathing, including the 4 calibration breaths and after the end of the test)" in lines["Breaths"]
     assert lines["Alarms"].startswith("2 alarms")
     assert "Normalized slope" not in lines  # no height or weight in the sample
@@ -112,6 +116,11 @@ def test_report_pdf_is_a_readable_document(sample):
         assert needle in first, needle
     table = doc.pages[1].extract_text()
     assert "Every breath" in table and "rejected (artifact)" in table and "not fitted" in table and "page 2 of 2" in table
+    # r² and the slope's 95 % confidence interval, in the results and by the line on the graph
+    res = session_response(sample)
+    lo, hi, _ = res.slope_ci95()
+    for needle in (f"r² {res.r2:.3f}", f"95 % CI of slope {lo:.3f} to {hi:.3f} L/min per mmHg", f"95 % CI = {lo:.3f} to {hi:.3f} (L/min)/mmHg", f"r = {res.r:.3f}, r² = {res.r2:.3f}"):
+        assert needle in first, needle
     # the same input gives the same bytes
     assert data == report_pdf(build_report(sample, "co2r_SAMPLE.csv", app_version="9.9", generated_ms=1_793_854_800_000))
 

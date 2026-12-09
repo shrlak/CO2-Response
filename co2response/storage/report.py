@@ -178,7 +178,12 @@ def result_lines(r: Report) -> list[tuple[str, str]]:
         out.append(("Baseline", f"EtCO2 {_num(res.baseline_etco2)} mmHg, MV {_num(res.baseline_mv, 2)} L/min (mean of {len(res.baseline)} breaths)"))
     if res.fit:
         out.append(("Response slope", f"{res.slope:.3f} L/min per mmHg"))
+        lo, hi, se = res.slope_ci95()
+        out.append(
+            ("95 % CI of slope", f"{lo:.3f} to {hi:.3f} L/min per mmHg  (slope ± {hi - res.slope:.3f}; SE {se:.3f}; t with {len(res.rebreathing) - 2} df)" if math.isfinite(lo) else "--")
+        )
         out.append(("Correlation r", f"{res.r:.3f}  (n = {len(res.rebreathing)} breaths)"))
+        out.append(("r²", f"{res.r2:.3f}  (the line explains {res.r2 * 100:.0f} % of the breath-to-breath variation in MV)"))
         out.append(("x-intercept", f"{_num(res.x_intercept)} mmHg (EtCO2 where the line reaches MV = 0)"))
         ets = [p.etco2 for p in res.rebreathing]
         out.append(("Fitted EtCO2 range", f"{min(ets):.1f} to {max(ets):.1f} mmHg"))
@@ -311,13 +316,15 @@ def _response_plot(pdf: Pdf, r: Report, x: float, y: float, w: float, h: float) 
     # every time point is marked by its dot; the time of the recording (m:s) is written beside them
     for i, q in enumerate(_labelled(res)):  # alternately above and below, so neighbours do not overwrite each other
         pdf.text(ax.px(q.etco2) + 3.5, ax.py(q.mv) + (-5 if i % 2 == 0 else 11), _clock(q.t), 6.5, color=_GREY)
-    # the labels of the lab's figures: the slope and r up by the line, the baseline by its breaths
+    # the labels of the lab's figures: the slope (with its 95 % CI), r and r² up by the
+    # line, the baseline by its breaths
     fit_label, base_label = response_labels(res)
-    for i, part in enumerate(fit_label.split(" · ") if fit_label else []):
+    fit_lines = _fit_label_lines(res, fit_label)
+    for i, part in enumerate(fit_lines):
         pdf.text(x + 10, y + 32 + 11 * i, part, 8.5, "bold" if i == 0 else "regular")
     if base_label:
         bx = ax.px(min(p.etco2 for p in res.baseline))
-        by = max(y + 50, min(y + h - 30, ax.py(max(p.mv for p in res.baseline)) - 26))
+        by = max(y + 50 + 11 * max(0, len(fit_lines) - 2), min(y + h - 30, ax.py(max(p.mv for p in res.baseline)) - 26))
         for i, part in enumerate(base_label.split(" · ")):
             pdf.text(max(x + 4, bx - 4), by + 11 * i, part, 8.5, "bold" if i == 0 else "regular")
     # legend
@@ -340,6 +347,17 @@ def _response_plot(pdf: Pdf, r: Report, x: float, y: float, w: float, h: float) 
         pdf.text(lx + 8, ly, text, 8, color=_GREY)
         lx += 16 + text_width(text, 8)
     pdf.text(x + w - 4, y + 12, "numbers: time of the recording (m:s)", 7.5, color=_GREY, align="right")
+
+
+def _fit_label_lines(res: CO2Response, fit_label: str) -> list[str]:
+    """The fit's label on the report's graph, one line each: the slope, its 95 % CI, and
+    r with r²."""
+    if not fit_label:
+        return []
+    parts = fit_label.split(" · ")
+    lo, hi, _ = res.slope_ci95()
+    ci = [f"95 % CI = {lo:.3f} to {hi:.3f} (L/min)/mmHg"] if math.isfinite(lo) else []
+    return parts[:1] + ci + [", ".join(parts[1:]) + f", r² = {res.r2:.3f}"]
 
 
 def breath_phases(s: ParsedSession, res: CO2Response) -> dict[float, str]:
@@ -414,6 +432,11 @@ def _footer(pdf: Pdf, r: Report, page: int, pages: int) -> None:
 
 
 TABLE_ROWS = 62
+#: the response graph's height on the first page, and the least it shrinks to
+PLOT_H = 190
+PLOT_MIN_H = 120
+#: the first page's last line stays this far above the bottom (the footer is below it)
+FOOTER_CLEAR = 46
 
 
 def report_pdf(r: Report) -> bytes:
@@ -451,12 +474,16 @@ def report_pdf(r: Report) -> bytes:
     y += 14
     for k, v in result_lines(r):
         pdf.text(M, y, k, 8.5, color=_GREY)
-        font = "bold" if k in ("Response slope", "Baseline", "Normalized slope") else "regular"
+        font = "bold" if k in ("Response slope", "95 % CI of slope", "r²", "Baseline", "Normalized slope") else "regular"
         for part in _wrap(v, 9.5, font, w - 2 * M - 104):
             pdf.text(M + 104, y, part, 9.5, font)
             y += 12.5
     y += 20
-    plot_h = 190
+    # the response graph gives up height when the results and the set-up run long, so
+    # the set-up's last line stays above the footer
+    setup_rows = (len(r.setup) + 1) // 2
+    below = 52 + 105 + 44 + 12 + 10 * max(0, setup_rows - 1)
+    plot_h = max(PLOT_MIN_H, min(PLOT_H, h - FOOTER_CLEAR - y - below))
     _response_plot(pdf, r, M + 30, y, w - 2 * M - 40, plot_h)
     y += plot_h + 52
     _time_plot(pdf, r, M + 30, y, w - 2 * M - 60, 105)
