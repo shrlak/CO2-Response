@@ -96,7 +96,7 @@ The whole monitor is drawn in the terminal, so it works in the terminal panel of
 - the CO2 and flow waveforms, sweeping like a bedside monitor, as thin smooth lines like the web page's
 - EtCO2, RR, live flow, VT and MV in large digits in the web page's font, all one size, with alarm colours, and the alarm messages above
 - the test phase and timer
-- the **ventilatory response graph**: each breath's own minute ventilation against its EtCO2, baseline breaths hollow (○), rebreathing breaths filled (●), a smooth curve with the least-squares line dashed under it (the curve runs through the baseline and the whole of rebreathing, so it starts flat and rises from the baseline like a ventilatory response; it is a robust, monotone penalized spline whose smoothness is chosen from the breaths themselves; erratic breaths do not drag it and it never runs the wrong way. It is always curved: the smoothing cannot stiffen into a straight line, and it bows at least 8 % of its rise away from the straight line between its ends, towards the way the breaths bend (steepening unless they flatten). The slope and r are always those of the straight least-squares line, which stays dashed under it. The PDF report draws the same curve and writes the time of the recording (m:s) beside the points, every point when there are few), and the labels "Response slope = … (L/min)/mmHg · r = …" and "Baseline Ave = … mmHg · MV = … L/min" (the PDF adds the slope's 95 % confidence interval and r² under the slope)
+- the **ventilatory response graph**: each breath's own minute ventilation against its EtCO2, baseline breaths hollow (○), rebreathing breaths filled (●), a smooth curve with the least-squares line dashed under it (the curve runs through the baseline and the whole of rebreathing, so it starts flat and rises from the baseline like a ventilatory response; it is a robust, monotone penalized spline whose smoothness is chosen from the breaths themselves; erratic breaths do not drag it and it never runs the wrong way. It is always curved: the smoothing cannot stiffen into a straight line, and it bows at least 8 % of its rise away from the straight line between its ends, towards the way the breaths bend (steepening unless they flatten). The slope and r are always those of the straight least-squares line, which stays dashed under it. The PDF report draws the same curve and writes the time of the recording (m:s) beside the points, every point when there are few), and the labels "Response slope = … (L/min)/mmHg · r = …" and "Baseline Ave = … mmHg · MV = … L/min" (the PDF adds the slope's 95 % confidence interval and r² under the slope). Drag the mouse left across it to clear it and right to bring the earlier breaths back, as on the desktop ([swipe to clear](#swipe-to-clear))
 - a table of the last breaths: EtCO2, VT, the breath's own RR and MV (MV = VT × RR = VT × 60 / breath length)
 
 **Pictures, like the web page.** In a terminal that can show images, the waveforms, the number tiles and the graphs are drawn as smooth pictures in the web page's colours and font (Barlow), instead of with text characters. The app finds out by itself (`--graphics auto`, the default). These terminals can:
@@ -544,7 +544,7 @@ Wiring, firmware upload and first checks are covered in detail, with a wiring di
     - **End test** as the valve is turned back
     - **Emergency stop** ends the test at once from anywhere in it
     - with a valve driver on the board and **Switch the valve from the app** on (Settings > Alarms), the keys turn the valve, and the stop alarm and apnea turn it back to room air by themselves ([§5.9](#59-alarms-co2responsealarms))
-    - watch the **Ventilatory response** tab for the slope, r and x-intercept. Click a point to take an erratic breath out of the fit.
+    - watch the **Ventilatory response** tab for the slope, r and x-intercept. Click a point to take an erratic breath out of the fit. Swipe left across the graph to clear it and start it again; swipe right to bring the earlier breaths back.
     - press **Mark event** (or the `M` key) to timestamp anything else; markers appear on the trend and in the file. A marker you label **Rebreathing** yourself works like the key.
     - if an alarm sounds, **Silence** mutes it for 120 s; **Acknowledge** clears a resolved alarm
     - to turn the alarms off completely (bench work with no one connected), press **Audio armed** and confirm; **Alarms OFF** turns them back on ([§5.9](#59-alarms-co2responsealarms))
@@ -592,6 +592,7 @@ If the USB cable comes out, the device-disconnected alarm sounds. Plugging the s
   - the least-squares line is fitted to the rebreathing breaths only, the way CHOP reports the test
   - breaths in the first 30 s of rebreathing and after the end of the test are faint rings and are not fitted
   - **click a point** to take a breath out of the fit by hand (a cross); click the cross to put it back
+  - <a id="swipe-to-clear"></a>**swipe left** across the graph to clear it: it starts again with the next breath. **Swipe right** brings the earlier breaths back. Swipe with the mouse (press, drag sideways across at least a fifth of the graph, let go), a finger on a touch screen, or two fingers on a trackpad; in the terminal monitor, drag the mouse. The clearing is only on the screen: nothing is deleted, and the trend, the recording, the review and the PDF report keep every breath. A swipe that starts on a breath does not take it out of the fit, and a new test, replay or resumed recording starts with the whole graph. The caption says when the graph is cleared
   - the caption shows the slope (L/min per mmHg), r, the x-intercept ("x-int", the EtCO2 where the line reaches MV = 0), n, the baseline means, and how many breaths are outside the fit or excluded
 
   Without a marker, every breath is fitted.
@@ -952,7 +953,7 @@ It is seeded, so the tests and the sample session are reproducible. `sample-data
 | Without internet | yes | yes, after one visit online (or from a build with the runtime bundled) | yes |
 | In the background | keeps running | a background tab is slowed by the browser; keep the tab in front | n/a |
 
-Both front ends use the same `co2response` engine, processing, alarms, session-file and report code; only the drawing and the platform adapters differ. The alarm, lab-condition and subject forms are described once, in `co2response/forms.py`, and each front end builds its form from that list (`ui/spec_form.py`, `web/spec_form.py`), so a setting is added, worded and limited in one place. The calibration and connection screens are still written separately for each front end.
+Both front ends use the same `co2response` engine, processing, alarms, session-file and report code; only the drawing and the platform adapters differ. The alarm, lab-condition and subject forms are described once, in `co2response/forms.py`, and each front end builds its form from that list (`ui/spec_form.py`, `web/spec_form.py`), so a setting is added, worded and limited in one place. What counts as a swipe across the response graph (and the caption under it) is in `co2response/gestures.py`, for the desktop, the browser and the terminal. The calibration and connection screens are still written separately for each front end.
 
 **The standalone desktop app.** `.github/workflows/release.yml` builds the desktop app with PyInstaller for Windows, macOS and Linux (`packaging/CO2-Response.spec`) and checks that each built program writes a report and runs the simulator. Pushing a tag like `v0.7.0` attaches the downloads to a GitHub Release: `CO2-Response.exe` (Windows, one file), `CO2-Response.dmg` (macOS, one universal app for Apple-silicon and Intel Macs) and the Linux app; a lab computer then needs no Python. To build one locally: `pip install pyinstaller` and `pyinstaller --noconfirm packaging/CO2-Response.spec`.
 
@@ -1119,6 +1120,7 @@ mypy
 | `test_link_test.py` | hardware check |
 | `test_python_daq.py` | the monitor fed by a real `co2r-daq serve` process (simulated DAQ), and a DAQ that cannot be opened |
 | `test_ui.py` | the desktop window, headless (`QT_QPA_PLATFORM=offscreen` if there is no display) |
+| `test_swipe.py` | swiping the response graph clear and back, on the desktop and in the terminal (the browser's is in `test_web.py`) |
 | `test_web.py` | the browser build in Chromium |
 
 `test_web.py` runs only when Playwright is installed:

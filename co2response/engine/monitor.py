@@ -557,6 +557,10 @@ class MonitorEngine:
         self.log: list[LogLine] = []
         self.recent_lines: collections.deque[str] = collections.deque(maxlen=40)
         self.trend_version = 0
+        #: the MV-vs-EtCO2 graph shows the breaths from this wall second on (a swipe left
+        #: cleared it), None: the whole trend window. Only what the graph shows: no breath
+        #: is removed and nothing is recorded
+        self.response_cleared_s: float | None = None
         self.frozen = False
         self._marker_id = 1
         #: display values waiting to be drawn, per channel; the window drains them
@@ -1209,6 +1213,7 @@ class MonitorEngine:
         self.trace_v.clear()
         self.trace_ok.clear()
         self.alarm_starts.clear()
+        self.response_cleared_s = None
         self.trend_version += 1
         self._sync_phase()
 
@@ -2077,6 +2082,42 @@ class MonitorEngine:
     def toggle_breath(self, key: int) -> bool:
         tp = next((q for q in reversed(self.trend) if q.key == key), None)
         return tp is not None and self.set_breath_excluded(key, not tp.excluded)
+
+    # ---------- clearing the MV-vs-EtCO2 graph (a swipe across it)
+
+    def response_from(self, t0: float = float("-inf")) -> float:
+        """Where the MV-vs-EtCO2 graph starts (wall s): ``t0`` (the trend window), or
+        later if the graph was cleared."""
+        return t0 if self.response_cleared_s is None else max(t0, self.response_cleared_s)
+
+    def clear_response_graph(self) -> bool:
+        """Empty the MV-vs-EtCO2 graph: it shows the breaths from now on, and the line is
+        fitted to those. Only the graph changes: the breaths stay in the trend, the
+        recording, the review and the report, and ``restore_response_graph`` brings them
+        back."""
+        self.response_cleared_s = self.clock() / 1000
+        self.trend_version += 1
+        self._add_log("Response graph cleared: it shows the breaths from now on (swipe right to bring the earlier ones back)")
+        return True
+
+    def restore_response_graph(self) -> bool:
+        """Undo ``clear_response_graph``: the graph shows the whole trend window again."""
+        if self.response_cleared_s is None:
+            return False
+        self.response_cleared_s = None
+        self.trend_version += 1
+        self._add_log("Response graph brought back: it shows the whole trend window again")
+        return True
+
+    def swipe_response(self, direction: str) -> str:
+        """A swipe across the MV-vs-EtCO2 graph: "left" clears it, "right" brings it
+        back. Returns what to tell the operator ("" when nothing changed)."""
+        if direction == "left":
+            self.clear_response_graph()
+            return "Response graph cleared. Swipe right to bring the earlier breaths back."
+        if direction == "right" and self.restore_response_graph():
+            return "Response graph brought back."
+        return ""
 
     def volume_mismatch_pct(self) -> float:
         """(inspired − expired) / inspired volume over the last few clean breaths, %."""

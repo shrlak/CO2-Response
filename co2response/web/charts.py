@@ -10,7 +10,8 @@ from typing import Callable
 import js
 import numpy as np
 
-from .dom import css_var, proxy
+from ..gestures import WheelSwipe, drag_swipe
+from .dom import css_var, obj, proxy
 
 FONT = '"Barlow Semi Condensed", "Arial Narrow", sans-serif'
 
@@ -518,10 +519,67 @@ from ..processing.metrics import response_axes  # noqa: E402
 
 
 class ResponseChart(Plot):
-    def __init__(self, el) -> None:
+    """The MV-vs-EtCO2 graph. With ``on_swipe``, a swipe across it (a sideways drag with
+    the mouse, a finger or a pen, or two fingers on a trackpad; see ``gestures.py``) calls
+    ``on_swipe("left" | "right")``. A click stays a click: ``hit`` finds its breath."""
+
+    #: a click this soon after a swipe ended (s) is the end of the swipe, not a click on a breath
+    CLICK_AFTER_SWIPE_S = 0.5
+
+    def __init__(self, el, on_swipe: Callable[[str], None] | None = None) -> None:
         super().__init__(el)
         #: (x px, y px, key) of the points that can be clicked
         self._hits: list[tuple[float, float, object]] = []
+        self.on_swipe = on_swipe
+        self._press: tuple[float, float] | None = None
+        self._wheel = WheelSwipe()
+        self.swiped_at = -math.inf
+        if on_swipe is not None:
+            el.addEventListener("pointerdown", proxy(self._down))
+            el.addEventListener("pointerup", proxy(self._up))
+            el.addEventListener("pointercancel", proxy(self._cancel))
+            # not passive: a sideways two-finger swipe must not also go back a page
+            el.addEventListener("wheel", proxy(self._wheel_event), obj({"passive": False}))
+
+    def _down(self, ev) -> None:
+        if ev.button != 0:
+            return
+        self._press = (float(ev.clientX), float(ev.clientY))
+        try:
+            self.c.el.setPointerCapture(ev.pointerId)  # the release counts outside the canvas too
+        except Exception:  # noqa: BLE001  (a pointer the browser no longer tracks)
+            pass
+
+    def _cancel(self, _ev=None) -> None:
+        self._press = None
+
+    def _up(self, ev) -> None:
+        start, self._press = self._press, None
+        if start is None or self.on_swipe is None:
+            return
+        width = float(self.c.el.getBoundingClientRect().width)
+        way = drag_swipe(float(ev.clientX) - start[0], float(ev.clientY) - start[1], width)
+        if way:
+            self.swiped_at = time.monotonic()
+            self.on_swipe(way)
+
+    def _wheel_event(self, ev) -> None:
+        dx, dy = float(ev.deltaX), float(ev.deltaY)
+        if ev.deltaMode == 1:  # lines
+            dx, dy = dx * 16, dy * 16
+        elif ev.deltaMode == 2:  # pages
+            dx, dy = dx * 400, dy * 400
+        if abs(dx) <= abs(dy) or self.on_swipe is None:
+            return  # up and down: the page scrolls as usual
+        ev.preventDefault()
+        way = self._wheel.push(time.monotonic(), dx, dy)
+        if way:
+            self.swiped_at = time.monotonic()
+            self.on_swipe(way)
+
+    def just_swiped(self) -> bool:
+        """True right after a swipe: the click the browser sends as it ends is not a click on a breath."""
+        return time.monotonic() - self.swiped_at < self.CLICK_AFTER_SWIPE_S
 
     def draw(self, res) -> None:
         """Rebreathing breaths as dots with the fitted line over their range; baseline

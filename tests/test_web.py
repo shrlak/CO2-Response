@@ -208,6 +208,45 @@ def test_rebreathing_marker_splits_the_response_plot(page, site_url):
     assert page.errors == []
 
 
+def test_a_swipe_clears_the_response_graph_and_another_brings_it_back(page, site_url):
+    boot(page, site_url + "?sim")
+    numbers_ok(page)
+    page.locator("#tab-response").click()
+    meta = page.locator("#trend-meta")
+    sync_api.expect(meta).to_contain_text("swipe left to clear", timeout=20_000)
+    # a drag to the left that starts on a breath's dot: the graph is cleared, and that
+    # breath is not taken out of the fit
+    hit = page.evaluate("""() => {
+        const c = document.getElementById('trend-canvas');
+        const [x, y] = c.dataset.points.split(';').pop().split(',').map(Number);
+        const r = c.getBoundingClientRect();
+        return [r.left + x, r.top + y, r.left, r.width];
+    }""")
+    x, y, left, width = hit
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(max(left + 2, x - 0.6 * width), y, steps=8)
+    page.mouse.up()
+    sync_api.expect(page.locator("#toast")).to_contain_text("Response graph cleared")
+    sync_api.expect(meta).to_contain_text("cleared: swipe right")
+    sync_api.expect(meta).not_to_contain_text("excluded by hand")
+    # two fingers to the right on a trackpad (one gesture, many scroll steps) bring the breaths back
+    for _ in range(12):
+        page.mouse.wheel(-40, 0)
+    sync_api.expect(page.locator("#toast")).to_contain_text("Response graph brought back")
+    sync_api.expect(meta).to_contain_text("swipe left to clear")
+    sync_api.expect(meta).not_to_contain_text("cleared")
+    # the other graphs have no swipe
+    page.locator("#tab-trend").click()
+    page.mouse.move(left + 0.8 * width, y)
+    page.mouse.down()
+    page.mouse.move(left + 0.1 * width, y, steps=8)
+    page.mouse.up()
+    page.locator("#tab-response").click()
+    sync_api.expect(meta).to_contain_text("swipe left to clear")
+    assert page.errors == []
+
+
 def test_test_keys_trends_and_taking_a_breath_out_by_hand(page, site_url):
     boot(page, site_url + "?sim")
     numbers_ok(page)

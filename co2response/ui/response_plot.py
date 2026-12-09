@@ -2,17 +2,23 @@
 
 Fitted breaths are filled, the baseline is hollow rings, breaths outside the fit are
 faint rings, and breaths taken out by hand are crosses. A click on a breath calls
-``on_click(key)``. The monitor's trend panel and the review screen both use it.
+``on_click(key)``. A swipe across the graph (a sideways drag, or two fingers on a
+trackpad; see ``gestures.py``) calls ``on_swipe("left" | "right")``: the monitor clears
+the graph with it. The monitor's trend panel and the review screen both use it.
 """
 
 from __future__ import annotations
 
+import math
+import time
 from typing import Callable
 
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import QApplication
 
+from ..gestures import WheelSwipe, drag_swipe
 from ..processing.metrics import CO2Response, display_curve, response_axes, response_labels
 from . import theme
 from .theme import ui_font
@@ -33,9 +39,13 @@ def style_plot(pw: pg.PlotWidget) -> None:
 
 
 class ResponsePlot(pg.PlotWidget):
-    def __init__(self, on_click: Callable[[object], None] | None = None) -> None:
+    def __init__(self, on_click: Callable[[object], None] | None = None, on_swipe: Callable[[str], None] | None = None) -> None:
         super().__init__()
         self.on_click = on_click
+        self.on_swipe = on_swipe
+        self._press = None  # where a left-button drag began (widget pixels)
+        self._dragged = False  # the button came up away from where it went down: not a click
+        self._wheel = WheelSwipe()
         pi = self.getPlotItem()
         pi.setMouseEnabled(False, False)
         pi.getViewBox().setMouseEnabled(False, False)
@@ -63,7 +73,47 @@ class ResponsePlot(pg.PlotWidget):
             pi.addItem(it, ignoreBounds=True)
         self.apply_theme()
 
+    # ---------- swipes (a click is still a click: it is too short to be a swipe)
+
+    def mousePressEvent(self, ev) -> None:  # noqa: N802
+        if ev.button() == Qt.MouseButton.LeftButton:
+            self._press = ev.position()
+        super().mousePressEvent(ev)
+
+    def mouseReleaseEvent(self, ev) -> None:  # noqa: N802
+        """A swipe that starts on a breath's dot does not also take that breath out: the
+        click pyqtgraph would send on the release is dropped once the pointer has moved."""
+        start, self._press = self._press, None
+        way = None
+        if start is not None and ev.button() == Qt.MouseButton.LeftButton:
+            dx, dy = ev.position().x() - start.x(), ev.position().y() - start.y()
+            self._dragged = math.hypot(dx, dy) >= QApplication.startDragDistance()
+            if self.on_swipe is not None:
+                way = drag_swipe(dx, dy, self.width())
+        try:
+            super().mouseReleaseEvent(ev)
+        finally:
+            self._dragged = False
+        if way and self.on_swipe is not None:
+            self.on_swipe(way)
+
+    def wheelEvent(self, ev) -> None:  # noqa: N802
+        """Two fingers sideways on a trackpad. Qt's x is positive when the content moves
+        right, so its sign is turned for ``WheelSwipe``."""
+        if self.on_swipe is None:
+            super().wheelEvent(ev)
+            return
+        d = ev.pixelDelta()
+        if d.isNull():
+            d = ev.angleDelta()
+        way = self._wheel.push(time.monotonic(), -float(d.x()), float(d.y()))
+        if way:
+            self.on_swipe(way)
+        ev.accept()  # the view does not zoom or pan
+
     def point_clicked(self, _item, points, _ev=None) -> None:
+        if self._dragged:
+            return
         for pt in points[:1]:
             if pt.data() is not None and self.on_click is not None:
                 self.on_click(pt.data())
