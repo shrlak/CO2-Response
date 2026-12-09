@@ -464,7 +464,8 @@ def elapsed(s: float) -> str:
 class TrendChart(Plot):
     def draw(self, t0, t1, ymax, high, low, pts_t, pts_v, trace_t, trace_v, trace_join, markers, alarms, pct: bool, stop=None, color: str = "--co2", joined: bool = False) -> None:
         """One point per breath against the clock. ``high``, ``low`` and ``stop`` are
-        the CO2 limits (None for the MV and RR trends); ``joined`` joins the points."""
+        the CO2 limits (None for the MV and RR trends); ``trace_*`` is the smooth line
+        through the EtCO2 breaths; ``joined`` joins the points."""
         self.c.fit()
         self.c.el.removeAttribute("data-points")
         self.x0, self.x1, self.y0, self.y1 = t0, t1, 0.0, ymax
@@ -486,7 +487,7 @@ class TrendChart(Plot):
             g.fillRect(left, yl, w, max(0, top + h - yl))
         g.globalAlpha = 1
         if len(trace_t) > 1:
-            self.stroke(path_d([self.px(x) for x in trace_t], [self.py(v) for v in trace_v], trace_join), col, 1.5, 0.3)
+            self.stroke(path_d([self.px(x) for x in trace_t], [self.py(v) for v in trace_v], trace_join), col, 2.5, 0.85)
         if high is not None:
             self.stroke(f"M{left} {yh}L{left + w} {yh}", hi_c, 2.5, dash=(10, 7))
         if stop is not None:

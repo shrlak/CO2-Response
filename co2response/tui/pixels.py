@@ -17,6 +17,7 @@ from typing import Iterable, Sequence
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from ..processing.resample import line_runs
 from .canvas import SweepBuffer, nice_ticks
 
 SS = 2  # supersampling
@@ -269,8 +270,22 @@ def response(w: int, h: int, res, title: str = "") -> Image.Image:
     return p.done()
 
 
-def trend(w: int, h: int, t: Sequence[float], v: Sequence[float], t0: float, t1: float, ymax: float, color, ylabel: str, limits: Sequence[tuple[float, tuple]] = (), markers: Sequence[tuple[float, str]] = ()) -> Image.Image:
-    """One value per breath against time: a line with a dot on every breath."""
+def trend(
+    w: int,
+    h: int,
+    t: Sequence[float],
+    v: Sequence[float],
+    t0: float,
+    t1: float,
+    ymax: float,
+    color,
+    ylabel: str,
+    limits: Sequence[tuple[float, tuple]] = (),
+    markers: Sequence[tuple[float, str]] = (),
+    line: tuple[Sequence[float], Sequence[float], Sequence[bool]] | None = None,
+) -> Image.Image:
+    """One value per breath against time: a line with a dot on every breath. The line
+    joins the breaths, or is ``line`` (times, values, joins-the-next: the smooth EtCO2 line)."""
     p = Pic(w, h, PANEL)
     ax = Axes(p, t0, t1, 0, ymax)
 
@@ -288,7 +303,11 @@ def trend(w: int, h: int, t: Sequence[float], v: Sequence[float], t0: float, t1:
             p.dashed(X, ax.top, X, ax.top + ax.H, TEXT, 1.2, 4, 4)
             p.text(X + 4, ax.top + 2, f"▼ {label}", 13, TEXT)
     pts = [(ax.px(a), ax.py(min(ymax, b))) for a, b in zip(t, v) if t0 <= a <= t1 and math.isfinite(b)]
-    p.line(pts, color, 2)
+    if line is None:
+        p.line(pts, color, 2)
+    else:
+        for run in line_runs(line):
+            p.line([(ax.px(a), ax.py(min(ymax, b))) for a, b in run if t0 <= a <= t1 and math.isfinite(b)], color, 2.5)
     for X, Y in pts:
         p.dot(X, Y, 4, fill=color)
     return p.done()

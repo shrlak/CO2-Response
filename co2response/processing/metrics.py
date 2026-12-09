@@ -1,4 +1,4 @@
-"""Per-breath numbers: EtCO2 median, respiratory rate, minute ventilation, linear fit,
+"""Per-breath numbers: respiratory rate, minute ventilation, linear fit,
 and the ventilatory response to CO2 (baseline vs rebreathing, slope, r, x-intercept).
 
 The response is fitted to each breath's *own* minute ventilation (VT x 60 / period)
@@ -26,11 +26,6 @@ def median(xs: Sequence[float]) -> float:
         return NAN
     m = len(v) // 2
     return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2
-
-
-def etco2_median(breaths: Sequence[Breath], n: int = 3) -> float:
-    """EtCO2 shown large: median of the last ``n`` breaths."""
-    return median([b.etco2 for b in breaths[-n:]])
 
 
 def respiratory_rate(breaths: Sequence[Breath], n: int = 4) -> float:

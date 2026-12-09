@@ -1,5 +1,5 @@
-"""The trend (EtCO2, MV or RR against time: one point per breath, limit bands, markers,
-alarm marks), the ventilatory-response plot (each breath's MV against its EtCO2 with a
+"""The trend (EtCO2, MV or RR against time: one point per breath, a smooth line through
+the EtCO2 breaths, limit bands, markers, alarm marks), the ventilatory-response plot (each breath's MV against its EtCO2 with a
 linear fit; click a point to leave it out) and the keys that run a rebreathing test."""
 
 from __future__ import annotations
@@ -121,6 +121,7 @@ class TrendPanel(QFrame):
         self.high_line = pg.InfiniteLine(angle=0, movable=False)
         self.stop_line = pg.InfiniteLine(angle=0, movable=False)
         self.low_line = pg.InfiniteLine(angle=0, movable=False)
+        #: the smooth line through the EtCO2 breaths
         self.trace = pg.PlotCurveItem()
         #: joins the points of the MV and RR trends
         self.joined = pg.PlotCurveItem()
@@ -174,8 +175,8 @@ class TrendPanel(QFrame):
             line.setPen(pen)
         self.stop_line.setPen(pg.mkPen(p.alarm_high, width=2.5))  # the stop limit: a solid line
         c = QColor(p.co2)
-        c.setAlphaF(0.3)
-        self.trace.setPen(pg.mkPen(c, width=1.5))
+        c.setAlphaF(0.85)
+        self.trace.setPen(pg.mkPen(c, width=2.5))
         self.points.setBrush(pg.mkBrush(p.co2))
         self.points.setPen(pg.mkPen(p.co2))
         self._key = None
@@ -251,9 +252,9 @@ class TrendPanel(QFrame):
                 if low is not None:
                     self.low_band.setRegion((-ymax, disp(low)))
                     self.low_line.setValue(disp(low))
-                # continuous CO2 behind the breath points, without the stretches of rejected
-                # breaths, broken there and where data stopped
-                tt, vv, join = e.trend_trace(t0)
+                # the smooth line through the breaths (each dot is a breath's own EtCO2),
+                # broken where no clean breath came for a while
+                tt, vv, join = e.trend_line(t0)
                 if len(tt) > 1:
                     self.trace.setData(np.asarray(tt), np.asarray([disp(v) for v in vv]), connect=np.asarray(join))
                 else:
@@ -292,7 +293,8 @@ class TrendPanel(QFrame):
                 pi.addItem(line)
                 self.marker_lines.append(line)
             span = f"{minutes:g} min" if minutes > 0 else "whole session"
-            self.set_meta(f"{SERIES[series][1]} · {span} · one point per breath · {len(fin)} breaths{removed}")
+            line = " · smoothed line" if co2 else ""
+            self.set_meta(f"{SERIES[series][1]} · {span} · one point per breath{line} · {len(fin)} breaths{removed}")
         else:
             # Read's method: baseline breaths averaged, the line fitted to rebreathing only
             res = e.co2_response(t0)
