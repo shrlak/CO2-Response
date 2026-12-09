@@ -189,7 +189,10 @@ text(130, 222, "its cap's pressure port: short tube to a stopcock", 10, fill="#4
 text(130, 235, "at the sample port (airway pressure, recorded as v2)", 10, fill="#444")
 
 # ------------------------------------------------------------------ SprintIR-R and the level shifter (top middle)
-A1, A2, LG, LV = TX["D1/TX"], TX["D0/RX"], TX["D0/RX"] + 22, TX["D0/RX"] + 66
+# The shifter's pins in their printed order (Adafruit 757): LV A1 A2 A3 A4 GND on the 3 V side, HV B1 B2 B3 B4
+# GND on the 5 V side. A1/B1 sit over D1/TX and A2/B2 over D0/RX, so the UART wires run straight.
+A1, A2 = TX["D1/TX"], TX["D0/RX"]
+LV, A3, A4, LG = A1 - 22, A2 + 22, A2 + 44, A2 + 66
 SP_X0, SP_Y0, SP_Y1 = 660, 80, 150
 box(SP_X0, SP_Y0, 340, SP_Y1 - SP_Y0, fill="#fff6e6", stroke="#b36b00")
 text(SP_X0 + 10, SP_Y0 + 18, "GSS SprintIR-R 20 % (CO2meter)", 13, weight="bold")
@@ -200,36 +203,36 @@ for k, x in sp.items():
     pin(x, SP_Y1)
     text(x, SP_Y1 - 9, k, 10, "middle", "bold", "#00585e")
 LS_Y0, LS_Y1 = 200, 254
-box(A1 - 22, LS_Y0, (LV + 22) - (A1 - 22), LS_Y1 - LS_Y0, fill="#fff")
-for k, x in (("A1", A1), ("A2", A2), ("GND", LG), ("LV", LV)):
+box(LV - 22, LS_Y0, (LG + 22) - (LV - 22), LS_Y1 - LS_Y0, fill="#fff")
+for k, x in (("LV", LV), ("A1", A1), ("A2", A2), ("A3", A3), ("A4", A4), ("GND", LG)):
     pin(x, LS_Y0)
-    text(x, LS_Y0 + 18, k, 9, "middle", "bold", "#00585e")
-for k, x in (("B1", A1), ("B2", A2), ("GND", LG), ("HV", LV)):
+    text(x, LS_Y0 + 18, k, 9, "middle", "bold", "#00585e" if k not in ("A3", "A4") else "#9ab")
+for k, x in (("HV", LV), ("B1", A1), ("B2", A2), ("B3", A3), ("B4", A4), ("GND", LG)):
     pin(x, LS_Y1)
-    text(x, LS_Y1 - 9, k, 9, "middle", "bold", "#00585e")
-text(A1 - 30, LS_Y0 + 16, "BSS138 level shifter", 12, "end", "bold")
-text(A1 - 30, LS_Y0 + 31, "(Adafruit 757)", 10, "end", fill="#444")
-text(A1 - 30, LS_Y0 + 45, "top: 3 V side · bottom: 5 V side", 10, "end", fill="#444")
+    text(x, LS_Y1 - 9, k, 9, "middle", "bold", "#00585e" if k not in ("B3", "B4") else "#9ab")
+text(LV - 30, LS_Y0 + 16, "BSS138 level shifter", 12, "end", "bold")
+text(LV - 30, LS_Y0 + 31, "(Adafruit 757), pins as printed", 10, "end", fill="#444")
+text(LV - 30, LS_Y0 + 45, "top: 3 V side · bottom: 5 V side", 10, "end", fill="#444")
 wire([(A1, LS_Y0), (A1, SP_Y1)], COL["tx"])
 wire([(A2, LS_Y0), (A2, SP_Y1)], COL["rx"])
 wire([(LG, LS_Y0), (LG, SP_Y1)], COL["gnd"])
-tag(A1 - 18, 176, 8, COL["tx"])
-tag(A2 + 2, 176, 9, COL["rx"])
-tag(LG + 22, 176, 10, COL["gnd"])
+tag(A1 - 14, 166, 8, COL["tx"])
+tag(A2 + 12, 166, 9, COL["rx"])
+tag(LG - 20, 166, 10, COL["gnd"])
 VX = 1010
 wire([(sp["4"], SP_Y1), (sp["4"], 166), (VX, 166), (VX, RAIL["5v"])], COL["5v"])
 dot(VX, RAIL["5v"], COL["5v"])
 tag(VX, 236, 11, COL["5v"])
 wire([(A1, LS_Y1), (TX["D1/TX"], TOP_Y)], COL["tx"])
 wire([(A2, LS_Y1), (TX["D0/RX"], TOP_Y)], COL["rx"])
-tag(A1 - 18, 272, 6, COL["tx"])
-tag(A2 + 2, 372, 7, COL["rx"])
+tag(A1 - 14, 372, 6, COL["tx"])
+tag(A2 + 12, 372, 7, COL["rx"])
 wire([(LG, LS_Y1), (LG, RAIL["gnd"])], COL["gnd"])
 dot(LG, RAIL["gnd"])
-tag(LG + 6, 276, 5, COL["gnd"])
+tag(LG + 18, 276, 5, COL["gnd"])
 wire([(LV, LS_Y1), (LV, RAIL["5v"])], COL["5v"])
 dot(LV, RAIL["5v"], COL["5v"])
-tag(LV, 276, 4, COL["5v"])
+tag(LV - 14, 276, 4, COL["5v"])
 
 # ------------------------------------------------------------------ Arduino power header to the rails, 3V3 to LV
 x5, xg, x3 = BX["5V"], BX["GND"], BX["3V3"]
@@ -239,9 +242,9 @@ tag(760, 750, 1, COL["5v"])
 wire([(xg, BOT_Y), (xg, 736), (925, 736), (925, RAIL["gnd"])], COL["gnd"])
 dot(925, RAIL["gnd"])
 tag(820, 736, 2, COL["gnd"])
-wire([(x3, BOT_Y), (x3, 764), (980, 764), (980, 186), (LV, 186), (LV, LS_Y0)], COL["3v3"])
+wire([(x3, BOT_Y), (x3, 764), (980, 764), (980, 190), (LV, 190), (LV, LS_Y0)], COL["3v3"])
 tag(700, 764, 3, COL["3v3"])
-text(LV + 8, 182, "3V3 → LV", 10, weight="bold", fill=COL["3v3"])
+text(LV - 6, 186, "3V3 → LV", 10, "end", weight="bold", fill=COL["3v3"])
 
 # ------------------------------------------------------------------ pump driver (top right)
 QX, QY = 1060, 200

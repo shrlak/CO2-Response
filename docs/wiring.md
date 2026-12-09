@@ -40,21 +40,21 @@ The two + rails carry different supplies: **never join them**. In the drawing ev
 | Q1 IRLZ44N | f7 gate, f8 drain, f9 source; its printed side towards column j |
 | R1 220 Ω | h3 to h7 |
 | R2 100 kΩ | i7 to the j-side − rail |
-| U1 level shifter | A side in d23–d28 (A1, A2, LV, GND, A3, A4), B side in g23–g28 (B1, B2, HV, GND, B3, B4), straddling the channel. Check the names printed on your board and keep each wire in the row of the named pin |
+| U1 level shifter | A side in d23–d28 (LV, A1, A2, A3, A4, GND), B side in g23–g28 (HV, B1, B2, B3, B4, GND), straddling the channel, as printed on the Adafruit 757. Check the names printed on your board and keep each wire in the row of the named pin |
 | Reed switch leads | g15 and g17, either way round |
 
 | # | From (hole or pin) | To (hole or pin) | Colour |
 | --- | --- | --- | --- |
 | W1 | Arduino 5V | + rail, j side (by row 30) | red |
 | W2 | Arduino GND (power header) | − rail, j side (by row 30) | black |
-| W3 | Arduino 3V3 | b25 (shifter LV) | purple |
-| W4 | + rail, j side (by row 26) | j25 (shifter HV) | red |
-| W5 | − rail, j side (by row 28) | j26 (shifter GND, 5 V side) | black |
-| W6 | Arduino D1/TX | j23 (shifter B1) | green |
-| W7 | Arduino D0/RX | j24 (shifter B2) | cyan |
-| W8 | a23 (shifter A1) | SprintIR-R pin 1 Rx_In | green |
-| W9 | a24 (shifter A2) | SprintIR-R pin 2 Tx_Out | cyan |
-| W10 | a26 (shifter GND, 3 V side) | SprintIR-R pin 3 GND | black |
+| W3 | Arduino 3V3 | b23 (shifter LV) | purple |
+| W4 | + rail, j side (by row 22) | j23 (shifter HV) | red |
+| W5 | − rail, j side (by row 28) | j28 (shifter GND, 5 V side) | black |
+| W6 | Arduino D1/TX | j24 (shifter B1) | green |
+| W7 | Arduino D0/RX | j25 (shifter B2) | cyan |
+| W8 | a24 (shifter A1) | SprintIR-R pin 1 Rx_In | green |
+| W9 | a25 (shifter A2) | SprintIR-R pin 2 Tx_Out | cyan |
+| W10 | a28 (shifter GND, 3 V side) | SprintIR-R pin 3 GND | black |
 | W11 | + rail, j side (by row 29) | SprintIR-R pin 4 VDD | red |
 | W12 | Arduino D10 | j3 (R1, then Q1's gate) | pink |
 | W13 | j9 (Q1 source) | − rail, j side (by row 10) | black |
