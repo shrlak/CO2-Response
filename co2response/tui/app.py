@@ -165,7 +165,7 @@ def draw_tiles(tiles: dict[str, Tile], s: Snapshot, flash: bool, single: bool) -
     a = st.alarms
     stop = f"/{fmt(disp(a.stop_mm_hg))}" if a.stop_mm_hg is not None else ""
     capno = s.capno or {}
-    note = "no CO2 signal" if s.stale["co2"] else f"left out ({n.rejected.split(':')[0]})" if n.rejected else f"median 3 br {fmt(disp(n.etco2_median), digits)}"
+    note = "no CO2 signal" if s.stale["co2"] else f"left out ({n.rejected.split(':')[0]})" if n.rejected else "this breath"
     if "etco2" in capno:
         note += f" · Capnostream {fmt(disp(capno['etco2']), digits)}"
     tiles["etco2"].set("---" if s.stale["co2"] else fmt(disp(n.etco2), digits), f"EtCO2 {'%' if pct else 'mmHg'} · {fmt(disp(a.high_mm_hg))}{stop}", style, note, alarm_col)
@@ -307,7 +307,7 @@ class GraphPanel(Panel):
             draw_response(cv, res, title=s.settings.study_code)
         else:
             series = {"etco2": ("EtCO2 (mmHg) per breath", "etco2", COLOR["co2"]), "mv": ("MV of each breath (L/min)", "mv_breath", COLOR["flow"])}[mode]
-            self.border_subtitle = "one point per breath, joined by a line"
+            self.border_subtitle = "one point per breath, a smooth line through them" if mode == "etco2" else "one point per breath, joined by a line"
             pts = engine.trend
             now = s.now / 1000
             t1 = max(now, pts[-1].t if pts else now)
@@ -320,7 +320,7 @@ class GraphPanel(Panel):
             a = s.settings.alarms
             limits = [(a.high_mm_hg, "gold1")] + ([(a.stop_mm_hg, "red")] if a.stop_mm_hg is not None else []) if mode == "etco2" else []
             markers = [(m.t / 1000, m.label) for m in engine.markers]
-            draw_trend(cv, [q.t for q in ok], vals, t0, t1, ymax, series[2], series[0], limits, markers)
+            draw_trend(cv, [q.t for q in ok], vals, t0, t1, ymax, series[2], series[0], limits, markers, engine.trend_line(t0) if mode == "etco2" else None)
         self.update(cv.render())
 
 
@@ -482,7 +482,7 @@ class PicGraph(PicBox):
         a = s.settings.alarms
         limits = ([(a.high_mm_hg, px.ALARM_MED)] + ([(a.stop_mm_hg, px.ALARM_HIGH)] if a.stop_mm_hg is not None else [])) if mode == "etco2" else []
         markers = [(m.t / 1000, m.label) for m in engine.markers]
-        self.show(px.trend(pw, ph, [q.t for q in ok], vals, t0, t1, ymax, series[2], series[0], limits, markers))
+        self.show(px.trend(pw, ph, [q.t for q in ok], vals, t0, t1, ymax, series[2], series[0], limits, markers, engine.trend_line(t0) if mode == "etco2" else None))
 
 
 # ------------------------------------------------------------------ pickers

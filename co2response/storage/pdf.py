@@ -84,6 +84,14 @@ class Pdf:
         d = f"[{' '.join(_n(v) for v in dash)}] 0 d" if dash else "[] 0 d"
         self._op(f"{_n(r)} {_n(g)} {_n(b)} RG {_n(width)} w {d} {_n(x1)} {_n(self._y(y1))} m {_n(x2)} {_n(self._y(y2))} l S".encode())
 
+    def polyline(self, points: Sequence[tuple[float, float]], width: float = 1, color: Color = BLACK) -> None:
+        """One stroked path through the points, with round joins (a smooth curve stays smooth)."""
+        if len(points) < 2:
+            return
+        r, g, b = color
+        path = " ".join(f"{_n(x)} {_n(self._y(y))} {'m' if i == 0 else 'l'}" for i, (x, y) in enumerate(points))
+        self._op(f"q 1 j 1 J {_n(r)} {_n(g)} {_n(b)} RG {_n(width)} w [] 0 d {path} S Q".encode())
+
     def rect(self, x: float, y: float, w: float, h: float, stroke: Color | None = BLACK, fill: Color | None = None, width: float = 1) -> None:
         self._shape(f"{_n(x)} {_n(self._y(y + h))} {_n(w)} {_n(h)} re", stroke, fill, width)
 

@@ -8,7 +8,7 @@ import pytest
 from conftest import ROOT
 
 from co2response.storage.pdf import Pdf, text_width
-from co2response.storage.report import build_report, report_pdf, report_text, response_stats, result_lines, session_response
+from co2response.storage.report import SecondRow, build_report, report_pdf, report_text, response_stats, result_lines, session_response
 from co2response.storage.session_file import parse_session_text, read_session
 
 SAMPLE = ROOT / "sample-data" / "synthetic_session.csv"
@@ -106,12 +106,15 @@ def test_report_pdf_is_a_readable_document(sample):
     data = report_pdf(build_report(sample, "co2r_SAMPLE.csv", app_version="9.9", generated_ms=1_793_854_800_000))
     assert data.startswith(b"%PDF-1.4") and data.rstrip().endswith(b"%%EOF")
     doc = pypdf.PdfReader(io.BytesIO(data))
-    assert len(doc.pages) == 2 and doc.metadata.title == "CO2 response report SAMPLE"
+    assert len(doc.pages) == 3 and doc.metadata.title == "CO2 response report SAMPLE"
     first = doc.pages[0].extract_text()
-    for needle in ("Ventilatory response to CO2", "RESEARCH USE ONLY", "Response slope", "0.29", "Baseline", "EtCO2 (mmHg)", "CO2 rebreathing started", "How it was measured", "page 1 of 2", "CO2-Response 9.9"):
+    for needle in ("Ventilatory response to CO2", "RESEARCH USE ONLY", "Response slope", "0.29", "Baseline", "EtCO2 (mmHg), smoothed", "MV (L/min), smoothed", "CO2 rebreathing started", "How it was measured", "page 1 of 3", "CO2-Response 9.9"):
         assert needle in first, needle
+    # then every second, a minute down each column: 3 minutes on two pages
     table = doc.pages[1].extract_text()
-    assert "Every breath" in table and "rejected (artifact)" in table and "not fitted" in table and "page 2 of 2" in table
+    for needle in ("Every second", "0:05", "0:59", "1:00", "1:59", "rejected", "baseline", "calibration", "not fitted", "fitted", "page 2 of 3"):
+        assert needle in table, needle
+    assert "2:00" not in table and "2:00" in doc.pages[2].extract_text() and "after test" in doc.pages[2].extract_text()
     # the same input gives the same bytes
     assert data == report_pdf(build_report(sample, "co2r_SAMPLE.csv", app_version="9.9", generated_ms=1_793_854_800_000))
 
@@ -119,8 +122,27 @@ def test_report_pdf_is_a_readable_document(sample):
 def test_long_sessions_get_more_table_pages(sample):
     pypdf = pytest.importorskip("pypdf")
     r = build_report(sample)
-    r.rows = r.rows * 4  # 192 breaths: 62 to a page
-    assert len(pypdf.PdfReader(io.BytesIO(report_pdf(r))).pages) == 1 + 4
+    r.seconds = [SecondRow(t, 40.0, 500.0, 15.0, 7.5, "fitted") for t in range(600)]  # 10 minutes: 2 to a page
+    r.seconds += [SecondRow(t, math.nan, math.nan, math.nan, math.nan, "-") for t in range(600, 720)]  # no breaths: left out
+    r.seconds += [SecondRow(720, 41.0, 500.0, 15.0, 7.5, "after test")]
+    assert len(pypdf.PdfReader(io.BytesIO(report_pdf(r))).pages) == 1 + 6
+
+
+def test_the_table_has_every_second_on_the_line_between_the_breaths(sample):
+    r = build_report(sample)
+    clean = [q for q in r.rows if not q.used.startswith("rejected")]
+    sec = {q.t: q for q in r.seconds}
+    assert list(sec) == list(range(math.ceil(clean[0].time_s), math.floor(clean[-1].time_s) + 1))
+    for a, b in zip(clean, clean[1:]):
+        for t in range(math.ceil(a.time_s), math.floor(b.time_s) + 1):
+            f = (t - a.time_s) / (b.time_s - a.time_s)
+            for k in ("etco2", "vt", "rr", "mv"):
+                assert getattr(sec[t], k) == pytest.approx(getattr(a, k) + f * (getattr(b, k) - getattr(a, k))), (t, k)
+    # each second is in the part of the test of its breath; across a rejected breath the values are interpolated
+    phases = [q.phase for q in r.seconds]
+    assert phases.index("baseline") < phases.index("calibration") < phases.index("not fitted") < phases.index("fitted") < phases.index("after test")
+    rejected = [q for q in r.seconds if q.phase == "rejected"]
+    assert rejected and all(36 < q.etco2 < 40 for q in rejected)  # not the partial breaths' 25 mmHg
 
 
 def test_pdf_writer_basics():

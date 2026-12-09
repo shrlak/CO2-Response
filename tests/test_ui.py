@@ -462,7 +462,8 @@ def test_review_shows_the_response_and_saves_the_report(win, tmp_path, monkeypat
     export_report(win, rec.file_name, rv.parsed)
     pdf = pypdf.PdfReader(str(out))
     text = pdf.pages[0].extract_text()
-    assert len(pdf.pages) == 2 and "Response slope" in text and "RESEARCH USE ONLY" in text
+    assert len(pdf.pages) == 3 and "Response slope" in text and "RESEARCH USE ONLY" in text
+    assert "Every second" in pdf.pages[1].extract_text()  # the 3-minute sample: a page for every 2 minutes
 
 
 def test_a_long_recording_opens_in_steps_while_the_monitor_keeps_running(win, qtbot, monkeypatch):

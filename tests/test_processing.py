@@ -20,7 +20,6 @@ from co2response.processing.metrics import (
     TestWindow,
     co2_response,
     co2_response_summary,
-    etco2_median,
     is_rebreathing_marker,
     linear_fit,
     marker_kind,
@@ -133,7 +132,7 @@ def synth_breaths(seconds, et=40, vt_ml=500, rr=15, flow=True, noise=0.0):
 def test_rr_15_and_etco2_40_for_a_15_per_min_capnogram_peaking_at_40():
     b = synth_breaths(60)
     assert 14.5 < respiratory_rate(b) < 15.5
-    assert 39.5 < etco2_median(b) < 40.5
+    assert all(39.5 < x.etco2 < 40.5 for x in b[-3:])  # each breath's own EtCO2
     assert b[-1].detected_by == "flow"
 
 
@@ -147,7 +146,7 @@ def test_falls_back_to_the_capnogram_when_there_is_no_flow_signal():
     b = synth_breaths(60, flow=False)
     assert b[-1].detected_by == "co2"
     assert round(respiratory_rate(b)) == 15
-    assert round(etco2_median(b)) == 40
+    assert [round(x.etco2) for x in b[-3:]] == [40, 40, 40]
     assert math.isnan(b[-1].vt_ml)
 
 
@@ -353,7 +352,7 @@ def run_sim(scenario, seconds):
 
 def test_pipeline_recovers_the_simulated_etco2_rr_and_vt():
     breaths, _ = run_sim("normal", 60)
-    assert 37 < etco2_median(breaths) < 39.5
+    assert 37 < breaths[-1].etco2 < 39.5 and 37 < median([b.etco2 for b in breaths]) < 39.5
     assert round(respiratory_rate(breaths)) == 15
     assert 460 < breaths[-1].vt_ml < 540
 

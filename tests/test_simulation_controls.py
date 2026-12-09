@@ -257,7 +257,7 @@ def test_situations_change_the_running_simulator_in_place(tmp_path):
 @pytest.mark.parametrize("speed", [1, 5])
 def test_a_situation_reaches_the_monitor_quickly(tmp_path, speed):
     """From a normal adult to hypoventilation (10 s breaths): the monitor's large EtCO2
-    (the median of 3 breaths) is there in about 22 s at real time, where the original
+    (the latest breath's own) is there in about 22 s at real time, where the original
     gradual approach took about 52 s, and five times sooner at 5×."""
     e = make_engine(tmp_path)
     e.set_sim(speed=speed)
@@ -265,7 +265,7 @@ def test_a_situation_reaches_the_monitor_quickly(tmp_path, speed):
     run(e, 30)
     e.apply_situation("hypoventilation")
     seconds = 0.0
-    while abs(e.snapshot().numbers.etco2_median - 63) > 1.5 and seconds < 60:
+    while abs(e.snapshot().numbers.etco2 - 63) > 1.5 and seconds < 60:
         run(e, 0.5)
         seconds += 0.5
     assert seconds <= (26 if speed == 1 else 6)

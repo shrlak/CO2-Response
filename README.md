@@ -232,7 +232,7 @@ Press **Simulation** (the soft key next to Settings) to open the simulation pane
   | Signal quality | sensor noise, ADC spikes, partial breaths, serial line errors |
   | Flow sensor calibration | gain (% of true flow) and zero offset |
 
-- **Set vs Monitor:** a table at the top shows each value the simulator is producing next to what the monitor measures (EtCO2, FiCO2, RR, VT, MV, peak inspiratory flow). The monitor measures its numbers from the simulated waveforms, the same way it does from real sensors, so its numbers, waveforms, trend and alarms all agree. A new EtCO2 is on the next breath (or on the breath being drawn, if it is still inspiring). The large EtCO2 is the median of 3 breaths and RR averages 4 breaths, so those follow a little later; MV is the last breath's own (VT × 60 / its length), so it follows at once. Raise **Speed** to get there sooner.
+- **Set vs Monitor:** a table at the top shows each value the simulator is producing next to what the monitor measures (EtCO2, FiCO2, RR, VT, MV, peak inspiratory flow). The monitor measures its numbers from the simulated waveforms, the same way it does from real sensors, so its numbers, waveforms, trend and alarms all agree. A new EtCO2 is on the next breath (or on the breath being drawn, if it is still inspiring). The large EtCO2 is the last breath's own and MV is the last breath's own (VT × 60 / its length), so both follow at once; RR averages 4 breaths, so it follows a little later. Raise **Speed** to get there sooner.
 - If the values chosen would push flow past a sensor's range (about ±100 L/min with the default calibration), the panel warns that the signal will clip at the ADC rail.
 
 **Settings > Connection > Simulator** offers the same situations in a drop-down. The simulator's values are saved and come back next time.
@@ -550,7 +550,7 @@ Wiring, firmware upload and first checks are covered in detail, with a wiring di
     - to turn the alarms off completely (bench work with no one connected), press **Audio armed** and confirm; **Alarms OFF** turns them back on ([§5.9](#59-alarms-co2responsealarms))
 11. **Stop rec.** The session is listed in **Settings > Recordings**.
 12. **Review and export.** **Open** the session to see its summary (with the CO2 response), its response plot and zoomable charts. Click a breath on the response plot to take it out of the fit after the fact; the file remembers it. Then export:
-    - the **CO2 response report** as a PDF: results, plots, and a table of every breath
+    - the **CO2 response report** as a PDF: results, plots, and a table of every second
     - the whole file
     - the per-breath table
     - the alarms/events table
@@ -584,7 +584,7 @@ If the USB cable comes out, the device-disconnected alarm sounds. Plugging the s
 - **Test keys** (under the trend tabs): **Start baseline**, **Start rebreathing**, **End test** and **Emergency stop**, and beside them where the test stands: `BASELINE 0:45 · steady (EtCO2 ±0.4 mmHg, MV ±6 % in the last minute)`, `REBREATHING 2:31 of 5:00`, `TEST ENDED after 3:40 of rebreathing`. It adds `NOT RECORDING` if nothing is being recorded, and where the valve is when the app switches it (`valve to the bag`, `VALVE ON ROOM AIR`).
 - **Trend tab:**
   - one point per clean breath over 5 min, 15 min, 30 min, 2 h or the whole session: EtCO2, MV or RR (the drop-down beside Window)
-  - for EtCO2: the continuous CO2 trace behind the points, the warning limit (dashed) and stop limit (solid) with their bands
+  - for EtCO2: a smooth line through the points (each point stays the breath's own EtCO2; see [The smooth EtCO2 line](#the-smooth-etco2-line)), the warning limit (dashed) and stop limit (solid) with their bands
   - alarm marks and your event markers
   - the caption counts breaths left out as noisy
 - **Ventilatory response tab** (the screen opens on it, and the graph takes nearly half the height): both axes scale to the breaths, from the lowest to the highest value with a margin, and follow as new breaths arrive. Each clean breath's own minute ventilation (VT × 60 / its length) against its EtCO2, labelled like the lab's figures: "Response slope = 1.244 (L/min)/mmHg · r = 0.848" over the fitted line and "Baseline Ave = 43.64 mmHg · MV = 6.63 L/min" by the baseline breaths. Once rebreathing is marked:
@@ -741,7 +741,7 @@ The breath screen gives each breath a quality:
 
 Breaths that are not `ok`:
 
-- are left out of the EtCO2/RR/VT/MV numbers, the EtCO2 trend (the breath points, and the continuous CO2 line behind them, which breaks over a rejected breath), the MV-against-EtCO2 fit, the review summary and charts, the EtCO2 alarms, and `s.breaths` in the analysis loader
+- are left out of the EtCO2/RR/VT/MV numbers, the EtCO2 trend (the breath points, and the smooth line through them, which goes over a rejected breath from the clean breaths either side), the MV-against-EtCO2 fit, the review summary and charts, the EtCO2 alarms, and `s.breaths` in the analysis loader
 - have their samples blanked in the analysis loader: in `s.samples`, the calibrated values of every sample inside a rejected breath are NaN, so averages, plots and fits of the samples skip them too (the raw volts stay)
 - stay in the recording, marked in the `breath_quality` column, so nothing is lost and the decision can be revisited
 
@@ -778,7 +778,7 @@ A flow dropout shorter than 0.5 s is bridged with the last valid value instead o
 
 | Number | How it is computed |
 | --- | --- |
-| EtCO2 | Median of the last 3 breaths |
+| EtCO2 | The last breath's own EtCO2 (its peak expired CO2), not averaged over breaths |
 | RR | 60 / mean breath period of the last 4 breaths |
 | MV | The last breath's own minute ventilation: VT × 60 / its length, in L/min. The MV trend plots the same value for every breath, as a line with a dot per breath. (The 60 s average, ΣVT / Σbreath period over the last 60 s, is still written to the recording as `mv_lpm`.) |
 | Ventilatory response | Ordinary least-squares fit of each breath's own MV against its EtCO2 over the trend window (`processing/metrics.py` → `co2_response`); slope in L/min per mmHg, r, x-intercept and n, plus the baseline means |
@@ -797,6 +797,17 @@ A flow dropout shorter than 0.5 s is bridged with the last valid value instead o
 | Excluded by hand (a click on the plot) | Drawn as crosses, not fitted; written to the recording as `BREATH_EXCLUDED` |
 
 With several tests in one session, the latest is shown. With height and weight entered, the report also gives the slope per kg and per m² of body surface (Mosteller).
+
+#### The smooth EtCO2 line
+
+The EtCO2 trend, and EtCO2 and MV against time in the PDF report, draw a smooth line through the clean breaths (`processing/resample.py`). The dots on the trend stay each breath's own EtCO2, the number the monitor shows.
+
+- Each breath gets the value of a straight line fitted to it and the two breaths on either side, weighted 1-2-3-2-1. In a steady stretch that is their weighted average, which takes out about half the breath-to-breath scatter; on a rise or at the latest breath it does not lag the way a moving average would.
+- A monotone cubic is drawn through those values: no corners, and it never overshoots them.
+- It is not averaged across the **Rebreathing** and **End of test** markers, so the step at each and the top of the rise are kept.
+- A rejected breath is bridged from the clean breaths either side. Where clean breaths are more than 15 s apart (of the subject's time, so also when the simulator runs faster) the line breaks.
+
+The PDF report's table of every second uses the same breaths and the same 15 s, but is not smoothed: each second's values are on the straight line between the breaths before and after it ([The test report](docs/data-format.md#the-test-report)).
 
 ### 5.9 Alarms (`co2response/alarms/`)
 
@@ -880,7 +891,7 @@ A long recording is read in small steps, so the monitor keeps polling the device
 
 - the whole session, the per-breath table (with a `quality` column) or the alarms/events table
 - any of these for the whole session or just the zoomed range
-- the **CO2 response report** as a PDF: the results, the response plot, EtCO2 and MV against time, how it was measured, and a table of every breath saying how it was used. The desktop app, the browser and `python -m co2response --report file.csv` make the same report, with a small PDF writer inside the app (nothing to install).
+- the **CO2 response report** as a PDF: the results, the response plot, EtCO2 and MV against time (the smooth lines), how it was measured, and a table of every second: EtCO2, VT, RR and MV interpolated between the breaths either side, and the part of the test its breath was in. The desktop app, the browser and `python -m co2response --report file.csv` make the same report, with a small PDF writer inside the app (nothing to install).
 
 **Analysis in Python:**
 
@@ -992,7 +1003,8 @@ co2response/                    the monitor (python -m co2response)
     calibration.py              apply/invert calibrations, fits, syringe integration, pneumotach flow model
     co2.py                      % ↔ mmHg (barometric pressure, water vapor); BTPS and gas-viscosity factors
     breath.py                   breath detector and per-breath values (VT, expired volume, period, CO2 lag)
-    metrics.py                  EtCO2 median, RR, MV, least-squares fit; the test's phases and the CO2 response
+    metrics.py                  RR, MV, least-squares fit; the test's phases and the CO2 response
+    resample.py                 the smooth line through the breaths (EtCO2 trend, report), breath values on a 1 s grid
     quality.py                  ADC rail detection
   alarms/
     engine.py                   alarm state machine: limits, delays, hysteresis, latching, silence
@@ -1000,7 +1012,7 @@ co2response/                    the monitor (python -m co2response)
   sources/                      serial (pyserial), simulator, CSV replay, WebSocket bridge client
   storage/
     session_file.py             session CSV format: writer cells, parser, summaries, exports
-    report.py                   the test report: the response of a recorded session, its numbers and its PDF
+    report.py                   the test report: the response of a recorded session, its numbers, its table of every second and its PDF
     pdf.py                      a small PDF writer (text, lines, circles), so the report needs nothing installed
     recorder.py                 writes the session as it is recorded
     library.py                  the sessions folder: list, import, recover, delete
@@ -1111,11 +1123,12 @@ mypy
 | `test_simulator.py` | physiological model and firmware emulation |
 | `test_simulation_controls.py` | every simulation control, and every situation run through the engine to the monitor's numbers |
 | `test_processing.py` | calibration, filter, breath detection, metrics |
+| `test_resample.py` | the smooth line through the breaths, and breath values on a one-second grid |
 | `test_denoise.py` | spike removal, breath screen, and noise removal through the pipeline, the engine, the alarms and the analysis loader |
 | `test_alarms.py` | alarm state machine |
 | `test_engine.py` | the full data path on a fake clock, including a pseudo-terminal posing as the Arduino (Linux/macOS) |
 | `test_recording.py` | session file, recovery, import/export; the sample file reproduces byte for byte |
-| `test_report.py` | the test report: the response of a recorded session, agreement with the pandas loader, the PDF, the `--report` command |
+| `test_report.py` | the test report: the response of a recorded session, agreement with the pandas loader, the table of every second, the PDF, the `--report` command |
 | `test_link_test.py` | hardware check |
 | `test_python_daq.py` | the monitor fed by a real `co2r-daq serve` process (simulated DAQ), and a DAQ that cannot be opened |
 | `test_ui.py` | the desktop window, headless (`QT_QPA_PLATFORM=offscreen` if there is no display) |

@@ -203,7 +203,7 @@ header {
         <div class="tile big" id="t-etco2">
           <div class="lbl"><span><b>EtCO2</b><span class="unit">mmHg</span></span><span class="limits"><span class="hi" id="lim-hi">50</span><span>--</span></span></div>
           <div class="val" id="v-etco2">--</div>
-          <div class="qual" id="q-etco2">median 3 br: --</div>
+          <div class="qual" id="q-etco2">this breath</div>
         </div>
         <div class="tile" id="t-rr">
           <div class="lbl"><span><b>RR</b><span class="unit">/min</span></span><span class="limits"><span>--</span><span>--</span></span></div>
@@ -527,7 +527,6 @@ header {
 
   /* ---------- Numerics + status at 4 Hz ---------- */
   const fmt = (v, d = 0) => Number.isFinite(v) ? v.toFixed(d) : '--';
-  function median3() { const e = breaths.slice(-3).map(b => b.et).filter(Number.isFinite).sort((a, b) => a - b); return e.length ? e[Math.floor(e.length / 2)] : NaN; }
   function updateNumbers() {
     const now = Date.now();
     const stale = now - proc.lastCo2Ms > 2000;
@@ -537,7 +536,7 @@ header {
     $('t-rr').classList.toggle('stale', false);
     $('t-fico2').classList.toggle('stale', stale);
     $('v-etco2').textContent = stale ? '---' : fmt(last && last.et);
-    $('q-etco2').textContent = stale ? 'no CO2 signal' : `median 3 br: ${fmt(median3())}`;
+    $('q-etco2').textContent = stale ? 'no CO2 signal' : 'this breath';
     $('v-fico2').textContent = stale ? '---' : fmt(Math.max(0, proc.lastFi ?? NaN));
     $('v-rr').textContent = fmt(rr());
     $('v-flow').textContent = fmt(proc.live.flow);

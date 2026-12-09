@@ -1,4 +1,4 @@
-"""The test report: a session's CO2 response as numbers, a plot and a per-breath table.
+"""The test report: a session's CO2 response as numbers, plots and a table of every second.
 
     from co2response.storage.report import build_report, report_pdf
     r = build_report(read_session("co2r_STUDY-01_….csv"), "co2r_STUDY-01_….csv")
@@ -8,18 +8,24 @@ The response is worked out the same way the live monitor does it
 (``processing.metrics.co2_response``): baseline breaths averaged, the line fitted to
 each rebreathing breath's own minute ventilation against its EtCO2, without the
 first seconds of rebreathing, the breaths after the end of the test, the breaths the
-noise screen rejected and the ones taken out by hand. No user-interface code, so the
-desktop app, the browser and the command line all make the same report.
+noise screen rejected and the ones taken out by hand. The table lists every second of
+the recording, each value interpolated between the breaths on either side of it
+(``processing.resample``). No user-interface code, so the desktop app, the browser and
+the command line all make the same report.
 """
 
 from __future__ import annotations
 
+import bisect
 import json
 import math
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from ..jsfmt import iso_ms
-from ..processing.metrics import CO2Response, TestWindow, co2_response, display_curve, normalized_slopes, response_labels, test_window
+from ..processing.metrics import CO2Response, TestWindow, co2_response, display_curve, marker_kind, normalized_slopes, response_labels, test_window
+from ..processing.resample import MAX_GAP_S, line_runs, per_second, smooth_line
 from .pdf import LETTER, Pdf, text_width
 from .session_file import ParsedSession, SessionSummary, session_markers, summarize
 
@@ -76,6 +82,19 @@ class BreathRow:
 
 
 @dataclass
+class SecondRow:
+    #: whole seconds since the recording started
+    t: int
+    #: each value on the straight line between the clean breaths either side (NaN in a gap)
+    etco2: float
+    vt: float
+    rr: float
+    mv: float
+    #: the part of the test of the breath this second is in (see ``second_rows``)
+    phase: str
+
+
+@dataclass
 class Report:
     file_name: str
     study_code: str
@@ -93,6 +112,8 @@ class Report:
     setup: list[tuple[str, str]] = field(default_factory=list)
     app_version: str = ""
     generated_ms: float = 0.0
+    #: every second from the first clean breath to the last: the report's table
+    seconds: list[SecondRow] = field(default_factory=list)
 
 
 def _num(v: float, d: int = 1, unit: str = "") -> str:
@@ -156,7 +177,39 @@ def build_report(s: ParsedSession, file_name: str = "", skip_sec: float | None =
         setup=setup,
         app_version=app_version,
         generated_ms=generated_ms,
+        seconds=second_rows(rows, breath_phases(s, res)),
     )
+
+
+#: breath_phases' names, shortened for the table of seconds
+_SHORT_PHASE = {"left out (start of rebreathing)": "not fitted", "after the test": "after test", "excluded by hand": "excluded"}
+
+
+def second_rows(rows: list[BreathRow], phases: dict[float, str]) -> list[SecondRow]:
+    """Every whole second from the first clean breath to the last.
+
+    EtCO2, VT, RR and MV lie on the straight line between the clean breaths before and
+    after that second (a breath's values belong to the moment it ended); a second at a
+    breath's own time has that breath's values. Seconds where clean breaths are more than
+    ``MAX_GAP_S`` apart have none. The phase is that of the breath the second is in
+    (``breath_phases``, shortened): baseline, calibration, not fitted, fitted, after test,
+    excluded (by hand), rejected (by the noise screen: interpolated across), or "-"."""
+    clean = [q for q in rows if not q.used.startswith("rejected") and math.isfinite(q.time_s)]
+    times = [q.time_s for q in clean]
+    if not times:
+        return []
+    grid = np.arange(math.ceil(min(times)), math.floor(max(times)) + 1)
+    cols = [per_second(times, [getattr(q, k) for q in clean], grid, MAX_GAP_S) for k in ("etco2", "vt", "rr", "mv")]
+    every = sorted((q.time_s, phases.get(q.n, "-")) for q in rows if math.isfinite(q.time_s))
+    ends = [t for t, _ in every]
+    out = []
+    for i, t in enumerate(grid.tolist()):
+        k = bisect.bisect_left(ends, t)  # the breath that ends at or after this second
+        phase = every[k][1] if k < len(every) else "-"
+        phase = "rejected" if phase.startswith("rejected") else _SHORT_PHASE.get(phase, phase)
+        et, vt, rr, mv = (float(c[i]) for c in cols)
+        out.append(SecondRow(int(t), et, vt, rr, mv, phase))
+    return out
 
 
 def result_lines(r: Report) -> list[tuple[str, str]]:
@@ -282,7 +335,8 @@ class _Axes:
             p.text(self.x - 5, Y + 3, yfmt(t), 8, color=_GREY, align="right")
         p.rect(self.x, self.y, self.w, self.h, stroke=_GREY, width=0.8)
         p.text(self.x + self.w / 2, self.y + self.h + 24, xlabel, 9, color=_GREY, align="center")
-        p.text(self.x, self.y - 6, ylabel, 9, color=_GREY)
+        if ylabel:
+            p.text(self.x, self.y - 6, ylabel, 9, color=_GREY)
 
 
 def _response_plot(pdf: Pdf, r: Report, x: float, y: float, w: float, h: float) -> None:
@@ -381,15 +435,18 @@ def _labelled(res: CO2Response, most: int = 16) -> list:
 
 
 def _time_plot(pdf: Pdf, r: Report, x: float, y: float, w: float, h: float) -> None:
+    """EtCO2 and MV against time, each as the smooth line through the clean breaths (the
+    one the monitor's trend draws; processing/resample.py)."""
     rows = [q for q in r.rows if not q.used.startswith("rejected")]
     t1 = max(r.summary.duration_s, 1.0)
     et = [q.etco2 for q in rows if math.isfinite(q.etco2)] or [0.0, 60.0]
     mv = [q.mv for q in rows if math.isfinite(q.mv)] or [0.0, 10.0]
     ax = _Axes(pdf, x, y, w, h, 0, t1, math.floor(min(et) / 10) * 10, math.ceil(max(et) / 10) * 10 + 1e-9)
     step = next(s for s in (30, 60, 120, 300, 600, 1800, 3600) if t1 / s <= 10) if t1 <= 36000 else 7200
-    ax.frame("time since the recording started (min:s)", "EtCO2 (mmHg), filled", xfmt=_clock, xticks=[i * step for i in range(int(t1 // step) + 1)])
+    ax.frame("time since the recording started (min:s)", "", xfmt=_clock, xticks=[i * step for i in range(int(t1 // step) + 1)])
+    pdf.text(x, y - 6, "EtCO2 (mmHg), smoothed", 9, color=_AMBER)
     m0, m1 = 0.0, max(10.0, math.ceil(max(mv) * 1.15))
-    pdf.text(x + w, y - 6, "MV of each breath (L/min), rings", 9, color=_BLUE, align="right")
+    pdf.text(x + w, y - 6, "MV (L/min), smoothed", 9, color=_BLUE, align="right")
     for t in _ticks(m0, m1, 5):
         pdf.text(x + w + 5, ax.py(t, m0, m1) + 3, f"{t:g}", 8, color=_BLUE)
     for t, label in r.markers:
@@ -397,12 +454,11 @@ def _time_plot(pdf: Pdf, r: Report, x: float, y: float, w: float, h: float) -> N
         pdf.line(X, y, X, y + h, 0.7, _GREY, (3, 2))
         fits = X + 4 + text_width(label[:28], 7) < x + w
         pdf.text(X + 2 if fits else X - 2, y + 9, label[:28], 7, color=_GREY, align="left" if fits else "right")
-    for q in rows:
-        if math.isfinite(q.mv):
-            pdf.circle(ax.px(q.time_s), ax.py(q.mv, m0, m1), 1.8, stroke=_BLUE, width=0.7)
-    for q in rows:
-        if math.isfinite(q.etco2):
-            pdf.circle(ax.px(q.time_s), ax.py(q.etco2), 1.7, stroke=None, fill=_AMBER)
+    cuts = [t for t, label in r.markers if marker_kind(label) in ("start", "end")]
+    times = [q.time_s for q in rows]
+    for key, color, lo, hi in (("mv", _BLUE, m0, m1), ("etco2", _AMBER, ax.y0, ax.y1)):
+        for run in line_runs(smooth_line(times, [getattr(q, key) for q in rows], MAX_GAP_S, cuts)):
+            pdf.polyline([(ax.px(a), ax.py(min(hi, max(lo, b)), lo, hi)) for a, b in run], 1.6, color)
 
 
 def _footer(pdf: Pdf, r: Report, page: int, pages: int) -> None:
@@ -413,11 +469,23 @@ def _footer(pdf: Pdf, r: Report, page: int, pages: int) -> None:
     pdf.text(w - M, h - 26, f"Research use only · page {page} of {pages}", 7.5, color=_GREY, align="right")
 
 
-TABLE_ROWS = 62
+#: one minute down each column of the table of seconds, two columns to a page
+TABLE_ROWS = 60
+
+
+def _minutes(seconds: list[SecondRow]) -> list[list[SecondRow]]:
+    """The seconds by minute of the recording, leaving out minutes with no value at all."""
+    out: list[list[SecondRow]] = []
+    for q in seconds:
+        if out and out[-1][0].t // TABLE_ROWS == q.t // TABLE_ROWS:
+            out[-1].append(q)
+        else:
+            out.append([q])
+    return [m for m in out if any(math.isfinite(q.etco2) or math.isfinite(q.mv) for q in m)]
 
 
 def report_pdf(r: Report) -> bytes:
-    """The report as a PDF: results and plots on the first page, then every breath."""
+    """The report as a PDF: results and plots on the first page, then every second."""
     w, h = LETTER
     pdf = Pdf(LETTER, f"CO2 response report {r.study_code}", f"CO2-Response {r.app_version}".strip())
     pdf.page()
@@ -470,25 +538,39 @@ def report_pdf(r: Report) -> bytes:
         pdf.text(cx + 104, y, str(v)[:44], 7.5)
         y += 10 if i % 2 else 0
 
-    # the per-breath table
-    head_line = f"{'breath':>6} {'time':>7} {'EtCO2':>7} {'VT':>6} {'RR':>6} {'MV':>7}  used as"
-    units = f"{'':>6} {'min:s':>7} {'mmHg':>7} {'mL':>6} {'/min':>6} {'L/min':>7}"
-    for start in range(0, len(r.rows), TABLE_ROWS):
+    # the table: every second, a minute down each column
+    head_line = f"{'time':>6} {'EtCO2':>6} {'VT':>5} {'RR':>5} {'MV':>6}  phase"
+    units = f"{'min:s':>6} {'mmHg':>6} {'mL':>5} {'/min':>5} {'L/min':>6}"
+    note = (
+        "Each second's values lie on the straight line between the clean breaths before and after it (a breath's values belong to the moment it"
+        f" ended); blank where clean breaths are more than {MAX_GAP_S:g} s apart. MV and RR are each breath's own (VT x 60 / its length)."
+        " Phase: the part of the test of the breath the second is in, as on page 1; rejected: that breath failed the noise screen and is interpolated across."
+    )
+    minutes = _minutes(r.seconds)
+    col = (w - 2 * M) / 2
+    for start in range(0, len(minutes), 2):
         pdf.page()
         y = M + 6
-        pdf.text(M, y, "Every breath", 13, "bold")
-        pdf.text(w - M, y, "MV and RR are each breath's own (VT x 60 / its length)", 8, color=_GREY, align="right")
-        y += 18
-        pdf.text(M, y, head_line, 8.5, "mono-bold")
-        y += 10
-        pdf.text(M, y, units, 8, "mono", _GREY)
-        y += 4
-        pdf.line(M, y, w - M, y, 0.5, _GREY)
-        y += 10
-        for q in r.rows[start : start + TABLE_ROWS]:
-            line = f"{q.n:>6.0f} {_clock(q.time_s):>7} {_num(q.etco2):>7} {_num(q.vt, 0):>6} {_num(q.rr):>6} {_num(q.mv, 2):>7}  {q.used}"
-            pdf.text(M, y, line, 8.5, "mono", _GREY if q.used in ("-", "not fitted") or q.used.startswith(("rejected", "excluded")) else (0, 0, 0))
-            y += 10.4
+        pdf.text(M, y, "Every second", 13, "bold")
+        y += 14
+        for part in _wrap(note, 7.5, "regular", w - 2 * M):
+            pdf.text(M, y, part, 7.5, color=_GREY)
+            y += 9.5
+        y += 6
+        for j, minute in enumerate(minutes[start : start + 2]):
+            cx, cy = M + j * col, y
+            pdf.text(cx, cy, head_line, 8.5, "mono-bold")
+            cy += 10
+            pdf.text(cx, cy, units, 8.5, "mono", _GREY)
+            cy += 4
+            pdf.line(cx, cy, cx + col - 12, cy, 0.5, _GREY)
+            cy += 10
+            for q in minute:
+                line = f"{_clock(q.t):>6} {_num(q.etco2):>6} {_num(q.vt, 0):>5} {_num(q.rr):>5} {_num(q.mv, 2):>6}  {q.phase}"
+                pdf.text(cx, cy, line, 8.5, "mono", (0, 0, 0) if q.phase in ("baseline", "fitted") and math.isfinite(q.etco2) else _GREY)
+                if q.t % 10 == 9:
+                    pdf.line(cx, cy + 3.2, cx + col - 12, cy + 3.2, 0.3, _LIGHT)  # a faint rule every 10 s
+                cy += 10.2
     for i in range(pdf.pages):
         pdf.select(i)
         _footer(pdf, r, i + 1, pdf.pages)
