@@ -158,7 +158,7 @@ No Python needed. On the [Releases page](https://github.com/shrlak/CO2-Response/
 | **Mac** (Apple silicon and Intel: one file for both) | `CO2-Response.dmg` | Open it, drag **CO2-Response** onto **Applications**, then open it from there. The first time, right-click it and choose **Open** (the app is not signed by Apple). |
 | **Windows** | `CO2-Response.exe` | Double-click it; no installation. It takes a few seconds to start. If Windows SmartScreen warns, choose **More info**, then **Run anyway**. |
 
-The same page has the terminal monitor (`CO2-Response-Terminal-…`) and a Linux app. Once downloaded, each of them updates itself from inside the app (see [Updating](#in-a-terminal-any-computer) above). The `.dmg` is built on an Apple-silicon and an Intel Mac and merged into one universal app (`scripts/fuse_macos_app.py`), and every release is built and started on both kinds of Mac before it is published.
+The same page has the terminal monitor (`CO2-Response-Terminal-…`) and a Linux app. Once downloaded, each of them updates itself from inside the app (see [Updating](#in-a-terminal-any-computer) above). The `.dmg` is built on an Apple-silicon and an Intel Mac and merged into one universal app (`scripts/fuse_macos_app.py`), and every release is built and started on both kinds of Mac before it is published. Every change merged into the app comes out as a new version, so the newest one is at the top of the page.
 
 ### On your computer
 
@@ -965,7 +965,7 @@ It is seeded, so the tests and the sample session are reproducible. `sample-data
 
 Both front ends use the same `co2response` engine, processing, alarms, session-file and report code; only the drawing and the platform adapters differ. The alarm, lab-condition and subject forms are described once, in `co2response/forms.py`, and each front end builds its form from that list (`ui/spec_form.py`, `web/spec_form.py`), so a setting is added, worded and limited in one place. The calibration and connection screens are still written separately for each front end.
 
-**The standalone desktop app.** `.github/workflows/release.yml` builds the desktop app with PyInstaller for Windows, macOS and Linux (`packaging/CO2-Response.spec`) and checks that each built program writes a report and runs the simulator. Pushing a tag like `v0.7.0` attaches the downloads to a GitHub Release: `CO2-Response.exe` (Windows, one file), `CO2-Response.dmg` (macOS, one universal app for Apple-silicon and Intel Macs) and the Linux app; a lab computer then needs no Python. To build one locally: `pip install pyinstaller` and `pyinstaller --noconfirm packaging/CO2-Response.spec`.
+**The standalone desktop app.** `.github/workflows/release.yml` builds the desktop app with PyInstaller for Windows, macOS and Linux (`packaging/CO2-Response.spec`) and checks that each built program writes a report and runs the simulator. After every merge into main it publishes a GitHub Release with a new version number (see **Releases** in [Development](#8-development)), with `CO2-Response.exe` (Windows, one file), `CO2-Response.dmg` (macOS, one universal app for Apple-silicon and Intel Macs) and the Linux app; a lab computer then needs no Python. To build one locally: `pip install pyinstaller` and `pyinstaller --noconfirm packaging/CO2-Response.spec`.
 
 **How the browser version works.** `site/index.html` and the small service worker `site/sw.js` are the only JavaScript:
 
@@ -1029,13 +1029,15 @@ packaging/                      PyInstaller recipe for the standalone desktop ap
 scripts/
   build_site.py                 builds the Pages site into dist/site (--vendor-pyodide bundles the Python runtime)
   make_sample_session.py        regenerates sample-data/synthetic_session.csv
+  release_version.py            the version to release after a merge into main (release-on-merge.yml)
 firmware/                       PlatformIO project; the sketch in CO2Response/ also opens in Arduino IDE
 bridge/                         serial → WebSocket relay
 analysis/                       pandas loader for session files
 sample-data/                    a synthetic recorded session
 tests/                          pytest suites (see Development)
 docs/                           protocol, wiring, calibration, safety, data format, UI mockup
-.github/workflows/              ci.yml (tests on every PR), deploy.yml (GitHub Pages), release.yml (standalone apps)
+.github/workflows/              ci.yml (tests on every PR), deploy.yml (GitHub Pages), release.yml (standalone apps),
+                                release-on-merge.yml (a new version and release after every merge into main)
 ```
 
 Everything apart from `firmware/` (C++), the small Pyodide loader in `site/index.html` and the service worker `site/sw.js` is Python.
@@ -1128,6 +1130,7 @@ mypy
 | `test_alarms.py` | alarm state machine |
 | `test_engine.py` | the full data path on a fake clock, including a pseudo-terminal posing as the Arduino (Linux/macOS) |
 | `test_recording.py` | session file, recovery, import/export; the sample file reproduces byte for byte |
+| `test_release_version.py` | the version released after a merge into main, and the labels that choose it |
 | `test_report.py` | the test report: the response of a recorded session, agreement with the pandas loader, the table of every second, the PDF, the `--report` command |
 | `test_link_test.py` | hardware check |
 | `test_python_daq.py` | the monitor fed by a real `co2r-daq serve` process (simulated DAQ), and a DAQ that cannot be opened |
@@ -1181,6 +1184,16 @@ python -m pytest python/tests
 | firmware | builds for Uno, Mega and Nano, plus the line-format test |
 
 `release.yml` (the standalone apps) also runs on pull requests that touch `packaging/`, as a check that the apps still build and run.
+
+**Releases.** Every merge into main is released by itself (`.github/workflows/release-on-merge.yml`), and every installed app then offers it as an update:
+
+1. The version in `co2response/__init__.py` goes up one step and is committed to main as "Release v…", with the tag `v…`. By default the step is a patch (0.11.0 → 0.11.1). Before merging, label the pull request:
+   - `release: minor` for 0.12.0, or `release: major` for 1.0.0
+   - `release: skip` to merge without a release; the next merge's release then includes it
+2. A pull request that sets `__version__` itself, to a version newer than every release, is released as that version, and nothing is raised.
+3. "Standalone apps" (`release.yml`) then builds and checks every download for the tag and publishes the GitHub Release, with the merged pull requests as its notes. The Pages site is deployed again so it shows the new number.
+
+The step rule is in `scripts/release_version.py`. If a build fails, nothing is published: re-run the failed jobs of that "Standalone apps" run (Actions tab) once the cause is fixed, or let the next merge's release take its place. A release by hand still works: push a tag that matches `__version__`, or **Run workflow** on "Standalone apps" with a tag in `publish_tag`.
 
 Which test covers which design input is in [docs/requirements-traceability.md](docs/requirements-traceability.md).
 

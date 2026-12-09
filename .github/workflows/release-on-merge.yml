@@ -1,0 +1,116 @@
+# After every merge into main: raise the app's version, commit it to main, tag it, and start
+# "Standalone apps" (release.yml) for that tag, which builds, checks and publishes the GitHub
+# Release. Every installed app then offers the new version as an update.
+#
+# - The version goes up one patch step (0.11.0 -> 0.11.1). Label the pull request
+#   "release: minor" (0.12.0) or "release: major" (1.0.0) for a bigger step, or
+#   "release: skip" to merge without a release; the next merge's release then includes it.
+# - A pull request that sets __version__ in co2response/__init__.py itself, to a version newer
+#   than every release, is released as that version and nothing is raised.
+# - The rule is in scripts/release_version.py (tests/test_release_version.py).
+#
+# A push made with a workflow's own token starts no workflow (GitHub's rule), so the version
+# commit pushed here does not start this workflow, CI or the Pages deploy again. The release
+# and the Pages deploy are started with "Run workflow" (workflow_dispatch), which that rule
+# allows; the deploy only when the version was raised here, so the site shows the new number.
+name: Release on merge
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# one at a time, in the order of the merges; a run that finds its merge already in a release
+# (an earlier run picked it up) stops there
+concurrency:
+  group: release-on-merge
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Raise the version and start the release
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write       # the version commit on main and its tag
+      actions: write        # start release.yml and deploy.yml
+      pull-requests: read   # the merged pull request's labels
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0    # the tags (which versions are released) and the merge's history
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: The merged pull request and its labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pulls=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls")
+          pr=$(jq -r '[.[] | select(.merged_at != null)][0].number // empty' <<<"$pulls")
+          labels=$(jq -r '[.[] | select(.merged_at != null)][0].labels // [] | .[].name' <<<"$pulls")
+          echo "Merged pull request: ${pr:-none (a push to main)}. Labels: ${labels:-none}"
+          { echo "PR=$pr"; echo "PR_LABELS<<END_OF_LABELS"; echo "$labels"; echo "END_OF_LABELS"; } >> "$GITHUB_ENV"
+
+      - name: Raise the version, commit it to main and tag it
+        id: version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          get() { sed -n "s/^$1=//p" "$RUNNER_TEMP/next"; }
+          # main can move on while this runs (another merge): then start again from the new main
+          for attempt in 1 2 3; do
+            git fetch -q --tags --force origin main
+            git reset -q --hard origin/main
+            V=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' co2response/__init__.py)
+            if git rev-parse -q --verify "refs/tags/v$V" >/dev/null && git merge-base --is-ancestor "$GITHUB_SHA" "v$V"; then
+              echo "::notice::This merge is already in the release v$V."
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            python scripts/release_version.py > "$RUNNER_TEMP/next"
+            cat "$RUNNER_TEMP/next"
+            if [ "$(get release)" != true ]; then
+              echo "::notice::The pull request is labelled \"release: skip\": no release for this merge."
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            V=$(get version)
+            if [ "$(get changed)" = true ]; then
+              after=${PR:+pull request #$PR}
+              git commit -q -a -m "Release v$V" -m "Raised one $(get level) step by the Release on merge workflow, after ${after:-commit ${GITHUB_SHA::7}}."
+            fi
+            git tag "v$V"
+            if git push -q --atomic origin HEAD:main "refs/tags/v$V"; then
+              { echo "release=true"; echo "version=$V"; echo "changed=$(get changed)"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git tag -d "v$V"
+            echo "main moved on while this ran (attempt $attempt); starting again"
+            sleep $((attempt * 5))
+          done
+          echo "::error::Could not push the version to main."
+          exit 1
+
+      - name: Build and publish the release (Standalone apps, release.yml)
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" -f ref="v$V"
+          {
+            echo "### v$V"
+            echo "Tagged on main and being built: [Standalone apps]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/release.yml)."
+            echo "Once every build passes, it is published at [Releases]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$V)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Republish the site with the new version number (deploy.yml)
+        if: steps.version.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/dispatches" -f ref=main
