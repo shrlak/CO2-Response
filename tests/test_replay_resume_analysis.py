@@ -267,6 +267,35 @@ def test_slope_statistics():
     assert all(math.isnan(v) for v in slope_stats([1.0, 2.0], [1.0, 2.0])[:4])
 
 
+def test_t95_matches_students_t_beyond_its_table():
+    from co2response.processing.metrics import t95
+
+    # scipy.stats.t.ppf(0.975, dof)
+    for dof, want in ((1, 12.706), (30, 2.042), (31, 2.0395), (40, 2.0211), (56, 2.0032), (120, 1.9799), (1000, 1.9623)):
+        assert t95(dof) == pytest.approx(want, abs=2e-4), dof
+    assert math.isnan(t95(0))
+
+
+def test_the_slope_confidence_interval_matches_a_textbook_regression():
+    """The 95 % CI printed on the report: slope ± t(n-2) x SE, checked against numpy."""
+    import numpy as np
+
+    from co2response.processing.metrics import co2_response
+
+    rng = np.random.default_rng(5)
+    et = np.linspace(42, 62, 40)
+    mv = 0.9 * et - 28 + rng.normal(0, 2.5, et.size)
+    res = co2_response(((float(e), float(e), float(m)) for e, m in zip(et, mv)), None)
+    lo, hi, se = res.slope_ci95()
+    (b, a), cov = np.polyfit(et, mv, 1, cov="unscaled")
+    resid = mv - (b * et + a)
+    se_np = math.sqrt(cov[0, 0] * (resid @ resid) / (et.size - 2))
+    assert se == pytest.approx(se_np, rel=1e-9)
+    assert (lo, hi) == pytest.approx((b - 2.0244 * se_np, b + 2.0244 * se_np), abs=1e-3)  # t(38) = 2.0244
+    assert res.r2 == pytest.approx(np.corrcoef(et, mv)[0, 1] ** 2, rel=1e-9)
+    assert all(math.isnan(v) for v in co2_response([(0.0, 40.0, 8.0)], None).slope_ci95())
+
+
 def test_analyze_on_the_command_line(tmp_path, capsys):
     from co2response.__main__ import main
 

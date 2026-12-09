@@ -230,7 +230,7 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .testbar { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 3px 0 2px; }
 .testbar .btn { flex: none; }
 .testbar .test-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 600; font-size: 15px; }
-#trend-canvas { cursor: default; }
+#trend-canvas { cursor: default; touch-action: pan-y; } /* sideways finger drags reach the graph (a swipe clears it) */
 .trend-head { display: flex; align-items: center; gap: 16px; font-size: 15px; min-width: 0; }
 .trend-head .tab, .trend-meta label { white-space: nowrap; flex: none; }
 .trend-meta { min-width: 0; }

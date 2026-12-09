@@ -20,9 +20,11 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
+    QWidget,
 )
 
 from ..engine.monitor import MonitorEngine, Snapshot
+from ..gestures import response_hint
 from ..processing.co2 import mmhg_to_pct
 from ..processing.metrics import co2_response_summary
 from . import theme
@@ -107,7 +109,7 @@ class TrendPanel(QFrame):
 
         self.stack = QStackedWidget()
         self.trend = pg.PlotWidget(axisItems={"bottom": pg.DateAxisItem(orientation="bottom")})
-        self.resp = ResponsePlot(self._toggle_breath)
+        self.resp = ResponsePlot(self._toggle_breath, self._swipe)
         self.trend.getPlotItem().setMouseEnabled(False, False)
         self.trend.getPlotItem().getViewBox().setMouseEnabled(False, False)
         for pw in (self.trend, self.resp):
@@ -154,6 +156,15 @@ class TrendPanel(QFrame):
         """A click on a breath in the response plot takes it out of the fit, or puts it back."""
         if self.engine.toggle_breath(int(key)):
             self._key = None
+
+    def _swipe(self, direction: str) -> None:
+        """A swipe across the response graph: left clears it, right brings it back."""
+        msg = self.engine.swipe_response(direction)
+        if msg:
+            self._key = None
+            win = QWidget.window(self)  # self.window is the trend-window picker
+            if hasattr(win, "toast"):
+                win.toast(msg, 4000)
 
     def _point_clicked(self, item, points, ev=None) -> None:
         self.resp.point_clicked(item, points, ev)
@@ -296,8 +307,12 @@ class TrendPanel(QFrame):
             line = " · smoothed line" if co2 else ""
             self.set_meta(f"{SERIES[series][1]} · {span} · one point per breath{line} · {len(fin)} breaths{removed}")
         else:
-            # Read's method: baseline breaths averaged, the line fitted to rebreathing only
-            res = e.co2_response(t0)
+            # Read's method: baseline breaths averaged, the line fitted to rebreathing only;
+            # from where a swipe last cleared the graph
+            t0r = e.response_from(t0)
+            res = e.co2_response(t0r)
             self.resp.set_response(res)
-            hint = " · click a point to leave it out" if res.baseline or res.rebreathing else ""
+            out = sum(1 for q in e.trend if q.t >= t0r and q.quality != "ok")
+            removed = f" · {out} noisy breath{'s' if out != 1 else ''} left out" if out else ""
+            hint = response_hint(bool(res.baseline or res.rebreathing), e.response_cleared_s is not None)
             self.set_meta(co2_response_summary(res, fmt) + (removed if res.fit else "") + hint)

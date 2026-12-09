@@ -15,14 +15,22 @@ Three stages, in the order the data meets them:
 
    - ``noisy``    the signal noise during the breath is too large next to the
                   breath itself (signal-to-noise below 8) to trust its numbers
-   - ``artifact`` impossible values, no alveolar plateau (a partial breath whose
-                  EtCO2 under-reads), or inspiratory flow beyond the sensor's range
+   - ``artifact`` impossible values, a partial breath (no alveolar plateau *and* an
+                  EtCO2 well below the recent breaths', so it under-reads), or
+                  inspiratory flow beyond the sensor's range for longer than 0.1 s
                   (its volume under-reads)
-   - ``outlier``  an isolated EtCO2 jump: far from both the breath before and the
-                  breath after, in the same direction. Decided one breath later,
-                  because it needs the next breath; a real step change is followed
-                  by more breaths at the new level and is kept.
+   - ``outlier``  an isolated EtCO2 jump of more than 8 mmHg: far from both the
+                  breath before and the breath after, in the same direction. Decided
+                  one breath later, because it needs the next breath; a real step
+                  change is followed by more breaths at the new level and is kept.
    - ``ok``
+
+   The screen is lenient on purpose: it is there for breaths whose numbers are
+   plainly wrong, not for the ordinary breath-to-breath variation of normal
+   breathing, which belongs in the data. A rounded capnogram, or a sidestream CO2
+   delay that has not been entered yet (the plateau then falls partly outside the
+   flow's expiration), does not get a breath left out while its EtCO2 agrees with
+   the breaths around it.
 
    Only ``ok`` breaths feed the displayed numbers, the trend and response graphs,
    the review charts and the analysis exports. Rejected breaths are still recorded,
@@ -147,18 +155,35 @@ class NoiseMeter:
 class BreathScreen:
     """Decides each breath's quality before it is interpreted. See the module docstring."""
 
-    SNR_MIN = 8.0  # normal signals are near 250, the simulator's "noisy" scenario near 50
+    #: normal signals are near 250, the simulator's "noisy" scenario near 50. Not lower:
+    #: at a signal-to-noise ratio of 8 the noise already lifts the peak (EtCO2) by about
+    #: 7 mmHg, and at 5 by about 14
+    SNR_MIN = 8.0
     CO2_NOISE_FLOOR = 1.0  # mmHg: below this the CO2 signal is never called noisy
     FLOW_NOISE_FLOOR = 1.5  # L/min
     ETCO2_RANGE = (-2.0, 120.0)  # mmHg
     PLATEAU_MIN = 0.1  # fraction of expiration at ≥ 90 % of EtCO2
-    OUTLIER_MIN = 5.0  # mmHg
+    #: a breath without a plateau is partial only if its EtCO2 is this far below the
+    #: median of the last 8 breaths with a believable reading (the larger of the two),
+    #: i.e. it under-reads
+    PARTIAL_DROP_MIN = 5.0  # mmHg
+    PARTIAL_DROP_FRAC = 0.12
+    #: recent breaths needed to compare with; with fewer (the first breaths of a
+    #: recording), the plateau alone decides
+    PARTIAL_HISTORY = 2
+    OUTLIER_MIN = 8.0  # mmHg
     OUTLIER_K = 3.0  # robust SDs of the recent breath-to-breath spread
-    CLIP_MAX_SEC = 0.02  # inspiratory flow out of range for longer than this: VT is not trusted
+    CLIP_MAX_SEC = 0.1  # inspiratory flow out of range for longer than this: VT is not trusted
+
+    #: how the reason for a partial breath begins
+    PARTIAL = "no alveolar plateau"
 
     def __init__(self, enabled: bool = True) -> None:
         self.enabled = enabled
         self._recent: list = []  # interpretable breaths (not noisy/artifact), newest last
+        #: EtCO2 of the recent breaths whose reading is believable (not noisy, in range),
+        #: with or without a plateau: what a partial breath is compared with
+        self._ets: list[float] = []
 
     def reasons(self, b) -> tuple[str, str]:
         """(quality, explanation) for a just-finished breath, from that breath alone."""
@@ -181,8 +206,18 @@ class BreathScreen:
         if b.detected_by == "flow" and getattr(b, "clipped_sec", 0.0) > self.CLIP_MAX_SEC:
             return "artifact", f"flow out of the sensor's range for {b.clipped_sec:.2f} s of inspiration (volume under-reads)"
         if b.detected_by == "flow" and math.isfinite(et) and et > 5 and math.isfinite(b.plateau) and b.plateau < self.PLATEAU_MIN:
-            return "artifact", "no alveolar plateau (partial breath)"
+            ref = self.recent_etco2()
+            if not math.isfinite(ref):
+                return "artifact", f"{self.PARTIAL} (partial breath)"
+            if et < ref - max(self.PARTIAL_DROP_MIN, self.PARTIAL_DROP_FRAC * ref):
+                return "artifact", f"{self.PARTIAL} and EtCO2 {et:.0f} mmHg under the recent {ref:.0f} (partial breath)"
         return "ok", ""
+
+    def recent_etco2(self) -> float:
+        """Median EtCO2 of the last few breaths with a believable reading (NaN with
+        fewer than ``PARTIAL_HISTORY``)."""
+        ets = self._ets[-8:]
+        return _median(ets) if len(ets) >= self.PARTIAL_HISTORY else NAN
 
     def screen(self, b):
         """Set ``b.quality``. Returns the *previous* breath if it has just turned out to
@@ -191,6 +226,9 @@ class BreathScreen:
             b.quality, b.reason = "ok", ""
             return None
         b.quality, b.reason = self.reasons(b)
+        if math.isfinite(b.etco2) and (b.quality == "ok" or b.reason.startswith(self.PARTIAL)):
+            self._ets.append(b.etco2)
+            del self._ets[:-8]
         if b.quality != "ok":
             return None
         flagged = None
@@ -214,6 +252,7 @@ class BreathScreen:
 
     def reset(self) -> None:
         self._recent = []
+        self._ets = []
 
 
 def screen_series(etco2: Sequence[float], quality: Sequence[str] | None = None) -> list[str]:

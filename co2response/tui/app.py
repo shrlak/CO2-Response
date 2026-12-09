@@ -28,6 +28,7 @@ from textual.widgets.option_list import Option
 from .. import APP_NAME, __version__
 from ..alarms.audio import AlarmAudio
 from ..engine.monitor import MonitorEngine, Snapshot
+from ..gestures import drag_swipe
 from ..processing.co2 import mmhg_to_pct
 from ..processing.metrics import co2_response_summary
 from ..sim.controls import SITUATIONS, situation_label
@@ -286,7 +287,38 @@ def breath_table(engine: MonitorEngine, w: int, h: int) -> Text:
     return out
 
 
-class GraphPanel(Panel):
+def response_subtitle(res, engine: MonitorEngine) -> str:
+    """The line under the terminal's response graph: the fit, and how to clear the graph."""
+    how = " · cleared: drag right to bring back" if engine.response_cleared_s is not None else " · drag left across to clear"
+    return co2_response_summary(res, lambda v, d: f"{v:.{d}f}") + how
+
+
+class SwipeToClear:
+    """A sideways mouse drag across the response graph: left clears it, right brings the
+    earlier breaths back (``gestures.py``). Terminal cells are about twice as tall as wide,
+    so the up-and-down part counts double."""
+
+    _swipe_from: tuple[int, int] | None = None
+
+    def on_mouse_down(self, event) -> None:
+        if getattr(self.app, "graph_mode", "") == "response":  # type: ignore[attr-defined]
+            self._swipe_from = (event.screen_x, event.screen_y)
+            self.capture_mouse()  # type: ignore[attr-defined]
+
+    def on_mouse_up(self, event) -> None:
+        start, self._swipe_from = self._swipe_from, None
+        if start is None:
+            return
+        self.release_mouse()  # type: ignore[attr-defined]
+        app = self.app  # type: ignore[attr-defined]
+        way = drag_swipe(event.screen_x - start[0], 2 * (event.screen_y - start[1]), self.size.width, min_px=6)  # type: ignore[attr-defined]
+        if way and getattr(app, "graph_mode", "") == "response":
+            msg = app.engine.swipe_response(way)
+            if msg:
+                app.notify(msg, timeout=4)
+
+
+class GraphPanel(SwipeToClear, Panel):
     """The ventilatory response (MV vs EtCO2) or the trend, chosen with the v key."""
 
     TABS = (("response", "VENTILATORY RESPONSE"), ("etco2", "ETCO2 TREND"), ("mv", "MV TREND"), ("breaths", "EACH BREATH"))
@@ -301,9 +333,8 @@ class GraphPanel(Panel):
             self.update(breath_table(engine, w, h))
             return
         if mode == "response":
-            res = engine.co2_response()
-            self.border_subtitle = co2_response_summary(res, lambda v, d: f"{v:.{d}f}")
-            res = engine.co2_response()
+            res = engine.co2_response(engine.response_from())
+            self.border_subtitle = response_subtitle(res, engine)
             draw_response(cv, res, title=s.settings.study_code)
         else:
             series = {"etco2": ("EtCO2 (mmHg) per breath", "etco2", COLOR["co2"]), "mv": ("MV of each breath (L/min)", "mv_breath", COLOR["flow"])}[mode]
@@ -449,7 +480,7 @@ class PicTile(PicBox):
         self.show(px.tile(w, h, label, unit, self.value, rgb(self.style_), self.note, limits.replace("/", " / "), rgb(self.alarm) if self.alarm else None))
 
 
-class PicGraph(PicBox):
+class PicGraph(SwipeToClear, PicBox):
     """The trend / response panel as a picture (the breath table stays text)."""
 
     TABS = GraphPanel.TABS
@@ -468,8 +499,11 @@ class PicGraph(PicBox):
         from . import pixels as px
 
         if mode == "response":
-            self.show(px.response(pw, ph, engine.co2_response(), s.settings.study_code))
+            res = engine.co2_response(engine.response_from())
+            self.border_subtitle = response_subtitle(res, engine)
+            self.show(px.response(pw, ph, res, s.settings.study_code))
             return
+        self.border_subtitle = ""
         series = {"etco2": ("EtCO2 (mmHg)", "etco2", px.CO2), "mv": ("MV of each breath (L/min)", "mv_breath", px.FLOW)}[mode]
         pts = engine.trend
         now = s.now / 1000

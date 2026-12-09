@@ -12,6 +12,7 @@ import js
 from .. import firmware
 from ..engine.monitor import Snapshot
 from ..forms import ALARM_FIELDS
+from ..gestures import response_hint
 from ..processing.co2 import mmhg_to_pct
 from ..processing.metrics import co2_response_summary
 from ..settings import AlarmSettings
@@ -295,7 +296,7 @@ class MonitorView:
             if byid(f"fg-{cid}") is not None:
                 self.sweeps[cid] = Sweep(byid(f"fg-{cid}"), byid(f"bg-{cid}"), var)
         self.trend = TrendChart(byid("trend-canvas"))
-        self.resp = ResponseChart(byid("trend-canvas"))
+        self.resp = ResponseChart(byid("trend-canvas"), self._swipe)
         self._epoch = -1
         self._trend_key = None
         self.sim._key = None
@@ -563,18 +564,32 @@ class MonitorView:
             line = " · smoothed line" if series == "etco2" else ""
             meta = f"{SERIES[series][1]} · {span} · one point per breath{line} · {len(fin)} breaths{removed}"
         else:
-            # Read's method: baseline breaths averaged, the line fitted to rebreathing only
-            res = e.co2_response(t0)
+            # Read's method: baseline breaths averaged, the line fitted to rebreathing only;
+            # from where a swipe last cleared the graph
+            t0r = e.response_from(t0)
+            res = e.co2_response(t0r)
             self.resp.draw(res)
-            hint = " · click a point to leave it out" if res.baseline or res.rebreathing else ""
+            out = sum(1 for q in e.trend if q.t >= t0r and q.quality != "ok")
+            removed = f" · {out} noisy breath{'s' if out != 1 else ''} left out" if out else ""
+            hint = response_hint(bool(res.baseline or res.rebreathing), e.response_cleared_s is not None)
             meta = co2_response_summary(res, fmt) + (removed if res.fit else "") + hint
         el = byid("trend-meta")
         el.textContent = meta
         el.title = meta  # the full text when it is cut short
 
+    def _swipe(self, direction: str) -> None:
+        """A swipe across the response graph: left clears it, right brings it back."""
+        if self.tab != "response":
+            return  # the canvas is showing the trend
+        msg = self.app.engine.swipe_response(direction)
+        if msg:
+            self._trend_key = None
+            toast(msg, 4000)
+            self.app.refresh()
+
     def response_click(self, client_x: float, client_y: float) -> bool:
         """A click on a breath in the response plot takes it out of the fit, or puts it back."""
-        if self.tab != "response" or self.resp is None:
+        if self.tab != "response" or self.resp is None or self.resp.just_swiped():
             return False
         key = self.resp.hit(client_x, client_y)
         if key is None or not self.app.engine.toggle_breath(int(key)):

@@ -79,16 +79,72 @@ def test_screen_rejects_noisy_partial_and_impossible_breaths():
     assert s.reasons(breath(noise_co2=6))[0] == "noisy"  # SNR 37/6 < 8
     assert s.reasons(breath(noise_co2=6, plateau=0.02))[0] == "noisy"  # noise is named before shape
     assert s.reasons(breath(noise_flow=8))[0] == "noisy"
-    assert s.reasons(breath(plateau=0.05))[0] == "artifact"  # partial breath
+    assert s.reasons(breath(plateau=0.05))[0] == "artifact"  # partial breath (nothing to compare with yet)
     assert s.reasons(breath(et=150))[0] == "artifact"
     assert s.reasons(breath(vt=0.2))[0] == "artifact"
     # a flat CO2 line (sample line off) is not "noisy": the low-CO2 alarm must still see it
     assert s.reasons(breath(et=0.8, fi=0.2, noise_co2=0.3, plateau=NAN))[0] == "ok"
 
 
+def test_screen_keeps_the_ordinary_variation_of_normal_breathing():
+    s = BreathScreen()
+    # a short flow dropout bridged in inspiration (0.1 s or less) barely moves the volume
+    assert s.reasons(dataclasses.replace(breath(), clipped_sec=0.08))[0] == "ok"
+    assert s.reasons(dataclasses.replace(breath(), clipped_sec=0.15))[0] == "artifact"
+
+
+def test_a_breath_without_a_plateau_is_kept_while_its_etco2_agrees_with_the_breaths_around_it():
+    """A rounded capnogram, or a sidestream CO2 delay that has not been entered yet, puts
+    the plateau partly outside the flow's expiration; such a breath's EtCO2 is still right.
+    Only a breath whose EtCO2 also under-reads is partial."""
+    s = BreathScreen()
+    for et in (38.0, 37.6, 38.3, 37.9):
+        s.screen(breath(et=et, plateau=0.04))
+    assert s.recent_etco2() == pytest.approx(37.95)
+    kept = breath(et=36.5, plateau=0.03)
+    s.screen(kept)
+    assert kept.quality == "ok"
+    partial = breath(et=25.0, plateau=0.03)  # a shallow breath that never reached the alveolar gas
+    s.screen(partial)
+    assert partial.quality == "artifact" and "under the recent 38" in partial.reason
+    # a low EtCO2 with a proper plateau is a real change, not a partial breath
+    real = breath(et=25.0, plateau=0.6)
+    s.screen(real)
+    assert real.quality == "ok"
+
+
+def test_normal_breathing_through_a_sidestream_line_is_not_rejected():
+    """The SprintIR is sidestream: its CO2 arrives late and rounded. Before the CO2 delay is
+    entered (it is 0 by default), the plateau falls partly outside the flow's expiration.
+    That once left out about half of all normal breaths."""
+    import collections
+
+    core = SimulatorCore(DEFAULT_ENCODERS, seed=9, variability_pct=20)
+    pipe = Pipeline(clone_channels(DEFAULT_CHANNELS), DEFAULT_PROCESSING)
+    line, smooth = collections.deque(), 0.0
+    v0 = DEFAULT_ENCODERS.co2(0.04)
+    breaths = []
+    for _ in range(180 * 100):
+        for text in core.next_sample():
+            d = parse_line(text)
+            if d.kind != "data":
+                continue
+            volts = list(d.volts)
+            line.append(volts[0])  # 1.5 s through the sample line, then mixing in it (0.4 s)
+            smooth += ((line.popleft() if len(line) > 150 else v0) - smooth) * 0.01 / 0.41
+            volts[0] = smooth
+            if (p := pipe.process(d.t_ms, volts, d.seq)) is not None and p.breath:
+                breaths.append(p.breath)
+    late = breaths[2:]  # the first two have no breaths before them to compare with
+    assert len(late) > 40
+    assert sum(b.plateau < BreathScreen.PLATEAU_MIN for b in late) > len(late) // 3  # the old rule's victims
+    assert sum(b.quality != "ok" for b in late) == 0
+
+
 def test_screen_flags_an_isolated_jump_one_breath_later_but_keeps_a_real_step():
     s = BreathScreen()
-    series = [38, 38.2, 37.9, 38.1, 24.0, 38.0, 38.2, 46, 46.3, 46.1]
+    # 31.6 is a dip of about 6.7 mmHg: under 8 mmHg, ordinary breath-to-breath variation, kept
+    series = [38, 38.2, 37.9, 38.1, 24.0, 38.0, 38.2, 31.6, 38.4, 46, 46.3, 46.1]
     flagged = []
     for et in series:
         b = breath(et=et)
