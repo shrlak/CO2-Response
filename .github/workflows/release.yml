@@ -9,6 +9,9 @@
 #   Linux     CO2-Response-Linux.tar.gz
 #   and the terminal monitor (co2response-terminal) for each of them
 #
+# - After every merge into main, release-on-merge.yml raises the version, tags it and starts
+#   this workflow for the tag ("Run workflow" on the tag): it builds everything and publishes
+#   the GitHub Release with the downloads.
 # - Pushing a tag like v0.6.1 builds everything and attaches the downloads to a GitHub Release.
 # - "Run workflow" on the Actions tab builds them as downloadable artifacts only, or, with a
 #   tag name in "publish_tag", also creates that tag on main and the GitHub Release.
