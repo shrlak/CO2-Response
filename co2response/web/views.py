@@ -371,7 +371,7 @@ class MonitorView:
                 alarm=("high" if co2_alarm.priority == "high" else "medium") if co2_alarm else None,
                 flash=bool(co2_alarm and not co2_alarm.acknowledged and not s.alarms_off),
                 limits=(lim(st.alarms.high_mm_hg) + (f" / {lim(st.alarms.stop_mm_hg)}" if st.alarms.stop_mm_hg is not None else ""), lim(st.alarms.low_mm_hg)),
-                qualifier=("no CO2 signal" if sc["co2"] else f"last breath left out ({n.rejected.split(':')[0]})" if n.rejected else f"median 3 br: {fmt(disp(n.etco2_median), digits)}")
+                qualifier=("no CO2 signal" if sc["co2"] else f"last breath left out ({n.rejected.split(':')[0]})" if n.rejected else "this breath")
                 + (f" · Capnostream {fmt(disp(s.capno['etco2']), digits)}" if s.capno and "etco2" in s.capno else ""),
             ),
             "rr": tile_html("rr", "RR", "/min", fmt(n.rr, 1), alarm="high" if apnea else None, flash=bool(apnea and not apnea.acknowledged and not s.alarms_off), qualifier="no breath detected" if n.rr != n.rr and s.status == "connected" else ""),
@@ -542,8 +542,8 @@ class MonitorView:
             markers = [(m.t / 1000, m.label) for m in e.markers if m.t / 1000 >= t0]
             alarms = [(a / 1000, p) for a, p in e.alarm_starts if a / 1000 >= t0]
             if series == "etco2":
-                # continuous CO2, without the stretches of breaths the noise screen left out
-                tt, vv, join = e.trend_trace(t0)
+                # the smooth line through the breaths (each dot is a breath's own EtCO2)
+                tt, vv, join = e.trend_line(t0)
                 fin = [(q.t, disp(q.etco2)) for q in pts if math.isfinite(q.etco2)]
                 stop = None if st.alarms.stop_mm_hg is None else disp(st.alarms.stop_mm_hg)
                 ymax = disp(st.co2_scale_max_mm_hg)
@@ -561,7 +561,8 @@ class MonitorView:
                     color="--pneumo" if series == "mv" else "--text", joined=True,
                 )  # fmt: skip
             span = f"{minutes:g} min" if minutes > 0 else "whole session"
-            meta = f"{SERIES[series][1]} · {span} · one point per breath · {len(fin)} breaths{removed}"
+            line = " · smoothed line" if series == "etco2" else ""
+            meta = f"{SERIES[series][1]} · {span} · one point per breath{line} · {len(fin)} breaths{removed}"
         else:
             # Read's method: baseline breaths averaged, the line fitted to rebreathing only;
             # from where a swipe last cleared the graph

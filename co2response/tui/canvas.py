@@ -15,6 +15,8 @@ from typing import Iterable, Sequence
 import numpy as np
 from rich.text import Text
 
+from ..processing.resample import line_runs
+
 # the bit of each dot in a braille cell, by [column][row]
 _BITS = ((0x01, 0x02, 0x04, 0x40), (0x08, 0x10, 0x20, 0x80))
 
@@ -425,8 +427,22 @@ def draw_response(cv: Canvas, res, title: str = "") -> None:
         cv.text(max(ax.c0, (ax.c0 + ax.c1) // 2 - len(msg) // 2), (ax.r0 + ax.r1) // 2, msg[: ax.c1 - ax.c0], "grey50")
 
 
-def draw_trend(cv: Canvas, t: Sequence[float], v: Sequence[float], t0: float, t1: float, ymax: float, style: str, ylabel: str, limits: Sequence[tuple[float, str]] = (), markers: Sequence[tuple[float, str]] = ()) -> None:
-    """One value per breath against time (seconds on any clock; t0..t1 is shown)."""
+def draw_trend(
+    cv: Canvas,
+    t: Sequence[float],
+    v: Sequence[float],
+    t0: float,
+    t1: float,
+    ymax: float,
+    style: str,
+    ylabel: str,
+    limits: Sequence[tuple[float, str]] = (),
+    markers: Sequence[tuple[float, str]] = (),
+    line: tuple[Sequence[float], Sequence[float], Sequence[bool]] | None = None,
+) -> None:
+    """One value per breath against time (seconds on any clock; t0..t1 is shown). The
+    breaths are joined by a line, or ``line`` (times, values, joins-the-next: the smooth
+    EtCO2 line) is drawn instead."""
     ax = Axes(cv, t0, t1, 0, ymax, left=5, bottom=2, top=1)
 
     def clock(sec: float) -> str:
@@ -443,7 +459,18 @@ def draw_trend(cv: Canvas, t: Sequence[float], v: Sequence[float], t0: float, t1
             for y in range(4 * ax.r0, 4 * ax.r1, 2):
                 cv.dot(x, y, "grey62")
             cv.text(min(ax.c1 - 1, x // 2 + 1), ax.r0, label[: max(1, ax.c1 - x // 2 - 1)], "grey62")
-    # a line graph: the breaths joined by a line, each breath a dot on it
+    # a line graph: the breaths joined by a line (or the smooth line), each breath a dot
+    if line is not None:
+        for run in line_runs(line):
+            prev = None
+            for a, b in run:
+                if not (t0 <= a <= t1 and math.isfinite(b)):
+                    prev = None
+                    continue
+                q = (ax.px(a), ax.py(min(ymax, b)))
+                if prev is not None:
+                    cv.line(*prev, *q, style, thick=True)
+                prev = q
     prev = None
     dots = []
     for a, b in zip(t, v):
@@ -451,7 +478,7 @@ def draw_trend(cv: Canvas, t: Sequence[float], v: Sequence[float], t0: float, t1
             prev = None
             continue
         p = (ax.px(a), ax.py(min(ymax, b)))
-        if prev is not None:
+        if prev is not None and line is None:
             cv.line(*prev, *p, style, thick=True)
         prev = p
         dots.append((int(p[0]) // 2, int(p[1]) // 4))

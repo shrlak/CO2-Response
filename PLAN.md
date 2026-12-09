@@ -132,7 +132,7 @@ Pure Python in `co2response/processing/` (originally TypeScript), no UI imports,
 3. **CO2 units:** P_CO2 [mmHg] = F_CO2 [%] / 100 × (P_B − P_H2O). P_B defaults to 760 mmHg (Pittsburgh is closer to 735, so the setting matters). Water-vapor correction is off by default.
 4. **Pneumotach flow:** K × ΔP or polynomial, with a zero-flow offset from a **Zero flow** button.
 5. **Breath detection:** a breath starts when pneumotach flow crosses zero into inspiration, with a ±0.05 L/s deadband and a 1 s minimum breath. Falls back to CO2 rise/fall when there is no flow signal.
-6. **ETCO2:** peak CO2 in the expiratory phase before the next inspiration. Show the latest breath and the median of the last 3.
+6. **ETCO2:** peak CO2 in the expiratory phase before the next inspiration. Show the latest breath's own value (no averaging over breaths).
 7. **RR:** 60 / mean period of the last 4 breaths.
 8. **VT:** integrate flow over inspiration; reset every breath to stop drift.
 9. **MV:** sum of VT over the trailing 60 s, in L/min.
@@ -217,7 +217,7 @@ Yellow for CO2 is the most common capnography convention on bedside monitors. Al
 │ EtCO2  mmHg              50  ◄── │  high limit
 │                          --  ◄── │  low limit (off)
 │              38                  │  value, 4 Hz refresh
-│ median 3 br: 38                  │  qualifier, muted
+│ this breath                      │  qualifier, muted
 └──────────────────────────────────┘
 ```
 

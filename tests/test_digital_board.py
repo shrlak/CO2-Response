@@ -266,6 +266,18 @@ def test_braille_canvas_and_graphs_draw():
     draw_trend(cv, [0, 10, 20, 30], [7.0, 8.0, 7.5, 9.0], 0, 40, 12, "green", "MV (L/min) per breath")
     text = cv.render().plain
     assert text.count("●") == 4 and any("\u2800" < ch <= "\u28ff" for ch in text)
+    # the EtCO2 trend: the dots stay each breath's own, the line is the smooth one given
+    from co2response.processing.resample import smooth_line
+
+    t, v = [0, 4, 8, 12, 16, 20, 24, 28], [38.0, 41.0, 37.0, 40.0, 39.0, 42.0, 38.0, 40.0]
+    cv = Canvas(60, 12)
+    draw_trend(cv, t, v, 0, 30, 60, "yellow", "EtCO2", line=smooth_line(t, v))
+    text = cv.render().plain
+    assert text.count("●") == 8 and any("\u2800" < ch <= "\u28ff" for ch in text)
+    from co2response.tui import pixels as px
+
+    img = px.trend(400, 200, t, v, 0, 30, 60, px.CO2, "EtCO2", line=smooth_line(t, v))
+    assert img.size == (400, 200)
 
 
 def test_terminal_monitor_runs_a_whole_test(tmp_path, monkeypatch):

@@ -18,8 +18,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-import numpy as np
-
 from .. import __version__, firmware, keep_awake
 from ..alarms.audio import AlarmAudio
 from ..alarms.engine import AlarmEngine, AlarmLogEntry, AlarmRecord
@@ -46,7 +44,6 @@ from ..processing.metrics import (
     TestWindow,
     co2_response,
     co2_response_summary,
-    etco2_median,
     marker_kind,
     median,
     minute_ventilation,
@@ -55,6 +52,7 @@ from ..processing.metrics import (
     test_window,
 )
 from ..processing.pipeline import Pipeline, Processed
+from ..processing.resample import MAX_GAP_S, SMOOTH_HALF, smooth_line
 from ..protocol import SeqTracker, parse_line
 from ..settings import (
     ProcessingOptions,
@@ -89,7 +87,6 @@ from .link_test import CheckResult, LinkStats, LinkTestCollector, analyze_link_t
 
 NAN = float("nan")
 MAX_TREND = 20000
-MAX_TRACE = 4 * 3600 * 2  # 4 h at 2 Hz
 MAX_WAVE = 6000
 #: no "Capnostream not answering" alarm before its first CO2 for this long after connecting (ms)
 CAPNO_WARMUP_MS = 45_000
@@ -159,8 +156,8 @@ def sim_clipping(core, exp: dict) -> list[str]:
 @dataclass
 class Numbers:
     co2_live: float = NAN
+    #: the latest clean breath's own EtCO2 (no averaging over breaths)
     etco2: float = NAN
-    etco2_median: float = NAN
     rr: float = NAN
     fico2: float = NAN
     flow: float = NAN
@@ -514,8 +511,6 @@ class MonitorEngine:
         self._measured_rate = 0.0
         self._last_high_tone = 0.0
         self._last_med_tone = 0.0
-        self._trace_max = -math.inf
-        self._trace_start = 0.0
         self._connected_at = 0.0
         self._handshake_retried = False
         self._last_heartbeat = 0.0
@@ -546,11 +541,6 @@ class MonitorEngine:
         self.good: list[Breath] = []
         #: per-breath trend on the wall clock (kept across reconnects)
         self.trend: list[TrendPoint] = []
-        #: continuous CO2 behind the trend: wall s, peak mmHg per 0.5 s
-        self.trace_t: list[float] = []
-        self.trace_v: list[float] = []
-        #: False where a point covers a breath the noise screen left out (not drawn)
-        self.trace_ok: list[bool] = []
         self.markers: list[Marker] = []
         #: where alarms started, for the trend chart: (wall ms, priority)
         self.alarm_starts: list[tuple[float, str]] = []
@@ -1206,12 +1196,9 @@ class MonitorEngine:
         return self._real_clock() / 1000
 
     def _clear_display(self) -> None:
-        """Forget what the monitor shows: breaths, trends, markers, the CO2 trace."""
+        """Forget what the monitor shows: breaths, trends, markers."""
         self.trend.clear()
         self.markers.clear()
-        self.trace_t.clear()
-        self.trace_v.clear()
-        self.trace_ok.clear()
         self.alarm_starts.clear()
         self.response_cleared_s = None
         self.trend_version += 1
@@ -1239,12 +1226,9 @@ class MonitorEngine:
         t0 = now - (last + gap_s) * 1000
         real_gap = (self._real_clock() - (session.started_ms + last * 1000)) / 1000
 
-        # ---- the monitor: the earlier breaths, markers and continuous CO2
+        # ---- the monitor: the earlier breaths and markers
         self.trend.clear()
         self.markers.clear()
-        self.trace_t.clear()
-        self.trace_v.clear()
-        self.trace_ok.clear()
         self.alarm_starts.clear()
         for b in session.breaths:
             q = b.quality or "ok"
@@ -1258,21 +1242,6 @@ class MonitorEngine:
         for ts, label in session_markers(session.events):
             self.markers.append(Marker(self._marker_id, t0 + ts * 1000, label))
             self._marker_id += 1
-        if session.n:
-            tt = np.asarray(session.time_s, float)
-            cc = np.asarray(session.co2_mmhg, float)
-            bins = np.floor(tt / 0.5).astype(np.int64)
-            ok = np.isfinite(cc)
-            if ok.any():
-                b_ok, c_ok = bins[ok], cc[ok]
-                edges = np.flatnonzero(np.diff(b_ok)) + 1
-                starts = np.concatenate(([0], edges))
-                peaks = np.maximum.reduceat(c_ok, starts)
-                times = (b_ok[starts] + 1) * 0.5
-                keep = slice(max(0, len(times) - MAX_TRACE), None)
-                self.trace_t.extend(((t0 / 1000) + times[keep]).tolist())
-                self.trace_v.extend(peaks[keep].tolist())
-                self.trace_ok.extend([True] * len(peaks[keep]))
         self._sync_phase()
         self.trend_version += 1
 
@@ -1411,20 +1380,6 @@ class MonitorEngine:
         if math.isfinite(pr.flow_lpm):
             self._flow_peak_cur = max(self._flow_peak_cur, pr.flow_lpm)
 
-        if math.isfinite(pr.co2_mmhg):
-            self._trace_max = max(self._trace_max, pr.co2_mmhg)
-        if now - self._trace_start >= 500:
-            if math.isfinite(self._trace_max):
-                self.trace_t.append(now / 1000)
-                self.trace_v.append(self._trace_max)
-                self.trace_ok.append(True)
-                if len(self.trace_t) > MAX_TRACE:
-                    del self.trace_t[:1000]
-                    del self.trace_v[:1000]
-                    del self.trace_ok[:1000]
-            self._trace_max = -math.inf
-            self._trace_start = now
-
         if pr.outlier is not None:
             self._on_outlier(pr.outlier, now)
         if pr.breath is not None:
@@ -1452,9 +1407,6 @@ class MonitorEngine:
             self._flow_peak_last = peak
         else:
             self._add_log(f"Breath left out ({b.quality}): {b.reason}")
-            # its stretch of the continuous CO2 is left off the trend too
-            self._hide_trace(now / 1000 - b.period_sec, now / 1000)
-            self._trace_max = -math.inf
         mv = minute_ventilation(self.good, b.t_end)
         rr = respiratory_rate(self.good)
         self._trend_key += 1
@@ -1478,7 +1430,6 @@ class MonitorEngine:
         tp = self._trend_of.get(id(b))
         if tp is not None:
             tp.quality = "outlier"
-            self._hide_trace(tp.t - b.period_sec, tp.t)
         if b in self.good:
             self.good.remove(b)
         self.trend_version += 1
@@ -1486,26 +1437,20 @@ class MonitorEngine:
         if b.rec_n is not None:
             self.recorder.event(now, f"BREATH_REJECTED {b.rec_n} outlier: {b.reason}")
 
-    def _hide_trace(self, t_from: float, t_to: float) -> None:
-        """Leave the continuous CO2 from wall time ``t_from`` to ``t_to`` (s) off the trend."""
-        tt, ok = self.trace_t, self.trace_ok
-        i = len(tt) - 1
-        while i >= 0 and tt[i] > t_from:
-            if tt[i] <= t_to:
-                ok[i] = False
-            i -= 1
-        self.trend_version += 1
-
-    def trend_trace(self, t0: float) -> tuple[list[float], list[float], list[bool]]:
-        """The continuous CO2 behind the EtCO2 trend from wall time ``t0`` (s): times,
-        peak mmHg per 0.5 s, and whether each point joins the next. Stretches that cover
-        breaths the noise screen left out are not included; the line is broken there and
-        where data stopped for more than 5 s."""
-        tt, vv, ok = self.trace_t, self.trace_v, self.trace_ok
-        keep = [i for i in range(bisect.bisect_left(tt, t0), len(tt)) if ok[i]]
-        ts = [tt[i] for i in keep]
-        join = [keep[k + 1] == keep[k] + 1 and ts[k + 1] - ts[k] <= 5 for k in range(len(keep) - 1)]
-        return ts, [vv[i] for i in keep], join + [False] if keep else []
+    def trend_line(self, t0: float) -> tuple[list[float], list[float], list[bool]]:
+        """The smooth EtCO2 line through the breaths on the trend from wall time ``t0``
+        (s): times, mmHg, and whether each point joins the next. It goes through the
+        breaths the noise screen kept (the dots are each breath's own EtCO2), is not
+        averaged across the start or the end of rebreathing, and breaks where no clean
+        breath came for 15 s of the subject's time (see processing/resample.py)."""
+        pts = [q for q in self.trend if q.quality == "ok" and math.isfinite(q.etco2)]
+        # a few breaths before the window, so the line's left end is smoothed like the rest
+        i = max(0, bisect.bisect_left([q.t for q in pts], t0) - (SMOOTH_HALF + 1))
+        pts = pts[i:]
+        cuts = [m.t / 1000 for m in self.markers if marker_kind(m.label) in ("start", "end")]
+        xs, ys, join = smooth_line([q.t for q in pts], [q.etco2 for q in pts], MAX_GAP_S / self.time_scale(), cuts)
+        k = max(0, bisect.bisect_left(xs, t0) - 1)  # one point before, so the line reaches the edge
+        return xs[k:], ys[k:], join[k:]
 
     def take_waves(self) -> dict[str, list[float]]:
         """Display values since the last call, per channel (for the sweep waveforms)."""
@@ -2320,7 +2265,6 @@ class MonitorEngine:
         n = Numbers(
             co2_live=NAN if stale["co2"] or L is None else (L.co2_pct if pct else L.co2_mmhg),
             etco2=NAN if breath_stale or stale["co2"] else last_b.etco2,
-            etco2_median=NAN if breath_stale or stale["co2"] else etco2_median(self.good),
             rr=NAN if breath_stale else respiratory_rate(self.good),
             fico2=NAN if breath_stale or stale["co2"] else last_b.fico2,
             flow=NAN if stale["flow"] or L is None else L.flow_lpm,

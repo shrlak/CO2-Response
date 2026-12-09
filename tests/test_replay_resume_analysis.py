@@ -171,7 +171,7 @@ def test_a_saved_recording_resumes_from_its_csv_and_carries_on(tmp_path):
     # the earlier session is back on the monitor: its breaths, its marker, the test phase
     assert len(e2.trend) == n1 and [m.label for m in e2.markers] == ["Baseline"]
     assert e2.test_state().phase == "baseline"
-    assert e2.trace_t and e2.trend[-1].t < e2.clock() / 1000
+    assert e2.trend_line(0)[0] and e2.trend[-1].t < e2.clock() / 1000  # the smooth EtCO2 line is back too
     assert e2.snapshot().resumed_from == first.path.name
     with pytest.raises(ValueError):
         e2.resume_session(s1, first.path.name)  # one recording at a time

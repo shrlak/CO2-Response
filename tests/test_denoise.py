@@ -12,7 +12,6 @@ from test_engine import make_engine, run
 from co2response.channels import DEFAULT_CHANNELS, clone_channels
 from co2response.processing.breath import Breath
 from co2response.processing.denoise import BreathScreen, Despiker, NoiseMeter, hampel, screen_series
-from co2response.processing.metrics import etco2_median
 from co2response.processing.pipeline import DEFAULT_PROCESSING, Pipeline
 from co2response.protocol import parse_line
 from co2response.sim.core import Encoders, SimulatorCore
@@ -191,7 +190,7 @@ def test_spikes_no_longer_reach_etco2():
     assert all(36 < x < 40 for x in good)  # simulated EtCO2 is 38
     assert max(b.etco2 for b in raw) > 45  # without cleaning, spikes inflate EtCO2
     assert any(b.quality == "artifact" for b in clean)  # the partial breaths
-    assert 36 < etco2_median(clean[-3:]) < 40
+    assert all(36 < b.etco2 < 40 for b in clean[-3:] if b.quality == "ok")
 
 
 def test_normal_and_moderately_noisy_signals_are_not_rejected():
@@ -255,17 +254,17 @@ def test_analysis_loader_keeps_only_clean_breaths(tmp_path):
     assert bad.any() and s.samples.loc[bad, "co2_mmHg"].isna().all() and s.samples.loc[bad, "v0"].notna().all()
 
 
-def test_trend_line_leaves_out_the_co2_of_rejected_breaths(tmp_path):
+def test_trend_line_goes_through_the_clean_breaths_only(tmp_path):
     e = make_engine(tmp_path)
     e.set_sim(scenario="artifacts")
     e.connect("simulator")
     run(e, 120)
-    tt, vv, join = e.trend_trace(0)
-    assert len(tt) == len(vv) == len(join) and not join[-1]
-    hidden = [t for t, ok in zip(e.trace_t, e.trace_ok) if not ok]
+    tt, vv, join = e.trend_line(0)
+    assert len(tt) == len(vv) == len(join) > 20 and not join[-1]
+    clean = [tp.etco2 for tp in e.trend if tp.quality == "ok"]
     rejected = [tp for tp in e.trend if tp.quality != "ok"]
-    assert rejected and hidden and len(tt) == len(e.trace_t) - len(hidden)
-    # every hidden point lies within a rejected breath (and the line breaks there)
-    for t in hidden:
-        assert any(tp.t - 6 < t <= tp.t for tp in rejected), t
-    assert sum(not j for j in join) > len(rejected) // 2
+    # the partial breaths (about 25 mmHg) are rejected and do not pull the line down: it
+    # stays within the clean breaths' EtCO2, and bridges them rather than breaking
+    assert rejected and min(tp.etco2 for tp in rejected) < min(clean) - 5
+    assert min(clean) - 0.5 < min(vv) and max(vv) < max(clean) + 0.5
+    assert join.count(False) == 1

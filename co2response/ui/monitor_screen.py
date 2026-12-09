@@ -515,7 +515,7 @@ class MonitorScreen(QWidget):
             alarm=("high" if co2_alarm.priority == "high" else "medium") if co2_alarm else None,
             flash=bool(co2_alarm and not co2_alarm.acknowledged and blink_fast),
             limits=(lim(st.alarms.high_mm_hg) + (f" / {lim(st.alarms.stop_mm_hg)}" if st.alarms.stop_mm_hg is not None else ""), lim(st.alarms.low_mm_hg)),
-            qualifier=("no CO2 signal" if s.stale["co2"] else f"last breath left out ({n.rejected.split(':')[0]})" if n.rejected else f"median 3 br: {fmt(disp(n.etco2_median), digits)}") + capno_note(s, "etco2", disp, digits),
+            qualifier=("no CO2 signal" if s.stale["co2"] else f"last breath left out ({n.rejected.split(':')[0]})" if n.rejected else "this breath") + capno_note(s, "etco2", disp, digits),
         )
         t["rr"].set(
             fmt(n.rr, 1),
