@@ -83,6 +83,7 @@ from ..sources.simulator import SimulatorSource
 from ..storage.library import SessionLibrary, SessionRecord
 from ..storage.recorder import SessionRecorder
 from ..storage.session_file import ParsedSession, SessionMeta, session_file_name, session_markers
+from .co2_trace import Co2Trace
 from .link_test import CheckResult, LinkStats, LinkTestCollector, analyze_link_test
 
 NAN = float("nan")
@@ -541,6 +542,8 @@ class MonitorEngine:
         self.good: list[Breath] = []
         #: per-breath trend on the wall clock (kept across reconnects)
         self.trend: list[TrendPoint] = []
+        #: the CO2 waveform of the whole test, on the trend's clock (kept with the trend)
+        self.co2_trace = Co2Trace()
         self.markers: list[Marker] = []
         #: where alarms started, for the trend chart: (wall ms, priority)
         self.alarm_starts: list[tuple[float, str]] = []
@@ -622,6 +625,7 @@ class MonitorEngine:
 
     def _processing_options(self) -> ProcessingOptions:
         o = dataclasses.replace(self.settings.processing, sample_rate_hz=self._rate())
+        self.co2_trace.set_rate(o.sample_rate_hz)
         if self._capno_on:
             # the Capnostream's sample line: the flow waits for the CO2 it goes with
             o = dataclasses.replace(o, co2_delay_ms=self.settings.capno.delay_ms)
@@ -1198,6 +1202,7 @@ class MonitorEngine:
     def _clear_display(self) -> None:
         """Forget what the monitor shows: breaths, trends, markers."""
         self.trend.clear()
+        self.co2_trace.clear()
         self.markers.clear()
         self.alarm_starts.clear()
         self.response_cleared_s = None
@@ -1239,6 +1244,9 @@ class MonitorEngine:
             rr = 60 / b.period_s if math.isfinite(b.period_s) and b.period_s > 0 else b.rr
             self.trend.append(TrendPoint((t0 + b.time_s * 1000) / 1000, b.etco2, b.mv, b.vt, rr, "ok" if excluded else q, mv_b, self._trend_key, n, excluded))
         del self.trend[: max(0, len(self.trend) - MAX_TREND)]
+        self.co2_trace.clear()
+        self.co2_trace.load(t0 / 1000 + session.time_s, session.co2_mmhg)
+        self.co2_trace.end_piece()
         for ts, label in session_markers(session.events):
             self.markers.append(Marker(self._marker_id, t0 + ts * 1000, label))
             self._marker_id += 1
@@ -1377,6 +1385,7 @@ class MonitorEngine:
             if len(w["co2"]) > MAX_WAVE:
                 for lst in w.values():
                     del lst[: len(lst) - MAX_WAVE]
+        self.co2_trace.add(now / 1000, pr.co2_mmhg)
         if math.isfinite(pr.flow_lpm):
             self._flow_peak_cur = max(self._flow_peak_cur, pr.flow_lpm)
 

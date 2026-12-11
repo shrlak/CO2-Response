@@ -544,8 +544,8 @@ class MonitorView:
             markers = [(m.t / 1000, m.label) for m in e.markers if m.t / 1000 >= t0]
             alarms = [(a / 1000, p) for a, p in e.alarm_starts if a / 1000 >= t0]
             if series == "etco2":
-                # the smooth line through the breaths (each dot is a breath's own EtCO2)
-                tt, vv, join = e.trend_line(t0)
+                # the CO2 waveform: every breath's rise and fall (each dot is that breath's EtCO2)
+                tt, vv, join = e.co2_trace.line(t0, now_s, max(400, int(self.trend.box[2] / (self.trend.c.dpr or 1))))
                 fin = [(q.t, disp(q.etco2)) for q in pts if math.isfinite(q.etco2)]
                 stop = None if st.alarms.stop_mm_hg is None else disp(st.alarms.stop_mm_hg)
                 ymax = disp(st.co2_scale_max_mm_hg)
@@ -563,7 +563,7 @@ class MonitorView:
                     color="--pneumo" if series == "mv" else "--text", joined=True,
                 )  # fmt: skip
             span = f"{minutes:g} min" if minutes > 0 else "whole session"
-            line = " · smoothed line" if series == "etco2" else ""
+            line = " · CO2 waveform behind" if series == "etco2" else ""
             meta = f"{SERIES[series][1]} · {span} · one point per breath{line} · {len(fin)} breaths{removed}"
         else:
             # Read's method: baseline breaths averaged, the line fitted to rebreathing only;

@@ -588,7 +588,7 @@ If the USB cable comes out, the device-disconnected alarm sounds. Plugging the s
 - **Test keys** (under the trend tabs): **Start baseline**, **Start rebreathing**, **End test** and **Emergency stop**, and beside them where the test stands: `BASELINE 0:45 · steady (EtCO2 ±0.4 mmHg, MV ±6 % in the last minute)`, `REBREATHING 2:31 of 5:00`, `TEST ENDED after 3:40 of rebreathing`. It adds `NOT RECORDING` if nothing is being recorded, and where the valve is when the app switches it (`valve to the bag`, `VALVE ON ROOM AIR`).
 - **Trend tab:**
   - one point per clean breath over 5 min, 15 min, 30 min, 2 h or the whole session: EtCO2, MV or RR (the drop-down beside Window)
-  - for EtCO2: a smooth line through the points (each point stays the breath's own EtCO2; see [The smooth EtCO2 line](#the-smooth-etco2-line)), the warning limit (dashed) and stop limit (solid) with their bands
+  - for EtCO2: behind the points, the CO2 waveform itself, rising to each breath's end-tidal value and falling back at inspiration, like the sweep but over the whole window (each point stays the breath's own EtCO2, on the top of its rise; see [The CO2 waveform on the trend](#the-co2-waveform-on-the-trend)), and the warning limit (dashed) and stop limit (solid) with their bands
   - alarm marks and your event markers
   - the caption counts breaths left out as noisy
 - **Ventilatory response tab** (the screen opens on it, and the graph takes nearly half the height): both axes scale to the breaths, from the lowest to the highest value with a margin, and follow as new breaths arrive. Each clean breath's own minute ventilation (VT × 60 / its length) against its EtCO2, labelled like the lab's figures: "Response slope = 1.244 (L/min)/mmHg · r = 0.848" over the fitted line and "Baseline Ave = 43.64 mmHg · MV = 6.63 L/min" by the baseline breaths. Once rebreathing is marked:
@@ -747,7 +747,7 @@ The breath screen gives each breath a quality:
 
 Breaths that are not `ok`:
 
-- are left out of the EtCO2/RR/VT/MV numbers, the EtCO2 trend (the breath points, and the smooth line through them, which goes over a rejected breath from the clean breaths either side), the MV-against-EtCO2 fit, the review summary and charts, the EtCO2 alarms, and `s.breaths` in the analysis loader
+- are left out of the EtCO2/RR/VT/MV numbers, the EtCO2 trend's breath points (the CO2 waveform behind them is drawn as it was measured), the PDF report's smooth line (which goes over a rejected breath from the clean breaths either side), the MV-against-EtCO2 fit, the review summary and charts, the EtCO2 alarms, and `s.breaths` in the analysis loader
 - have their samples blanked in the analysis loader: in `s.samples`, the calibrated values of every sample inside a rejected breath are NaN, so averages, plots and fits of the samples skip them too (the raw volts stay)
 - stay in the recording, marked in the `breath_quality` column, so nothing is lost and the decision can be revisited
 
@@ -804,9 +804,13 @@ A flow dropout shorter than 0.5 s is bridged with the last valid value instead o
 
 With several tests in one session, the latest is shown. With height and weight entered, the report also gives the slope per kg and per m² of body surface (Mosteller).
 
+#### The CO2 waveform on the trend
+
+Behind the EtCO2 trend's dots (each breath's own EtCO2, the number the monitor shows) the trend draws the CO2 waveform of the whole window, in the desktop app, the web page and the terminal: every breath rises to its end-tidal value and falls back, as on the sweep, so the rebreathing rise shows breath by breath. To hold hours of it, `engine/co2_trace.py` keeps, for each tenth of a second of the subject's time, the lowest and the highest CO2 and when each came, and a coarser copy with a second per bucket for long windows. A window with more of these than the plot has room for merges neighbours, keeping each group's lowest and highest, so no breath's top or bottom is lost; at 30 min or more the breaths draw as a band between the inspired and end-tidal CO2. The line breaks where the CO2 stopped (no data for 2 s, or an invalid sample). A resumed recording brings its waveform back with its breaths. It is a display only: nothing is recorded from it.
+
 #### The smooth EtCO2 line
 
-The EtCO2 trend, and EtCO2 and MV against time in the PDF report, draw a smooth line through the clean breaths (`processing/resample.py`). The dots on the trend stay each breath's own EtCO2, the number the monitor shows.
+EtCO2 and MV against time in the PDF report are drawn as a smooth line through the clean breaths (`processing/resample.py`).
 
 - Each breath gets the value of a straight line fitted to it and the two breaths on either side, weighted 1-2-3-2-1. In a steady stretch that is their weighted average, which takes out about half the breath-to-breath scatter; on a rise or at the latest breath it does not lag the way a moving average would.
 - A monotone cubic is drawn through those values: no corners, and it never overshoots them.
@@ -1026,6 +1030,7 @@ co2response/                    the monitor (python -m co2response)
     capno_export.py             puts a Capnostream 35's exported CO2 (a file, after the study) together with an Arduino recording's flow
   engine/
     monitor.py                  the engine: everything between the source and the screen
+    co2_trace.py                the CO2 waveform of the whole test, kept small, for the EtCO2 trend
     link_test.py                the hardware check
   ui/                           desktop window (PySide6): monitor, settings pages, session review
   web/                          browser front end (Pyodide): DOM helpers, views, Web Serial/Audio, storage
@@ -1132,6 +1137,7 @@ mypy
 | `test_simulation_controls.py` | every simulation control, and every situation run through the engine to the monitor's numbers |
 | `test_processing.py` | calibration, filter, breath detection, metrics |
 | `test_resample.py` | the smooth line through the breaths, and breath values on a one-second grid |
+| `test_co2_trace.py` | the CO2 waveform on the trend: each breath's rise and fall kept for hours, merged without losing a peak, broken where the CO2 stopped |
 | `test_denoise.py` | spike removal, breath screen, and noise removal through the pipeline, the engine, the alarms and the analysis loader |
 | `test_alarms.py` | alarm state machine |
 | `test_engine.py` | the full data path on a fake clock, including a pseudo-terminal posing as the Arduino (Linux/macOS) |

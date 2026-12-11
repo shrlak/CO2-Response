@@ -379,6 +379,11 @@ def test_trend_tab_plots_mv_and_rr_and_shows_both_co2_limits(win):
     advance(win, 1)
     assert tr.stop_line.isVisible() and tr.stop_line.value() == 65 and tr.high_line.value() == 60
     assert m.tiles["etco2"].limits[0] == "60 / 65"
+    # behind the EtCO2 dots, the CO2 waveform: every breath rises to its dot and falls back
+    xs, ys = tr.trace.getData()
+    dots = tr.points.getData()[1]
+    assert tr.trace.isVisible() and len(dots) >= 5 and len(xs) > 20 * len(dots)
+    assert ys.min() < 5 and ys.max() >= dots.max() - 1 and "CO2 waveform" in tr._meta_text
     for series, text, lo, hi in (("mv", "MV TREND", 6.5, 8.5), ("rr", "RR TREND", 14, 16)):
         e.update_settings(trend_series=series)
         advance(win, 1)
