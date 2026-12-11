@@ -11,5 +11,5 @@ monitor window (PySide6).
 RESEARCH USE ONLY. Not a medical device.
 """
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"
 APP_NAME = "CO2-Response"
