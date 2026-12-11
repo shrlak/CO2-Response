@@ -209,13 +209,15 @@ def test_record_import_review(win, tmp_path):
     win.open_settings("data")
     page = win.settings_screen.pages["data"]
     page.refresh(e.snapshot(), force=True)
-    assert page.table.rowCount() == 1 and page.table.item(0, 0).text() == rec.file_name
+    from co2response.ui.settings.data import FILE
+
+    assert page.table.rowCount() == 1 and page.table.item(0, FILE).text() == rec.file_name
     copy = tmp_path / "reimported.csv"
     copy.write_text(text)
     page.import_files([copy])
     page.refresh(e.snapshot(), force=True)
     assert page.table.rowCount() == 2
-    names = [page.table.item(i, 0).text() for i in range(2)]
+    names = [page.table.item(i, FILE).text() for i in range(2)]
     assert "reimported.csv" in names
 
     bad = tmp_path / "people.csv"
@@ -427,6 +429,114 @@ def test_settings_forms_come_from_the_shared_field_lists(win):
     assert e.settings.test.weight_kg is None
     advance(win, 0.3)
     win.grab()
+
+
+def saved_sessions(e, n_pilot=1):
+    """Sessions in the library, each with its own file, study code, start and length."""
+    import shutil
+
+    from co2response.storage.library import SessionRecord
+
+    lib = e.library
+    lib.folder.mkdir(parents=True, exist_ok=True)
+    rows = [("STUDY-01", 1_765_300_000_000, 180, "complete"), ("STUDY-01", 1_765_300_600_000, 42, "interrupted"), ("STUDY-01", 1_765_301_200_000, 300, "imported")]
+    rows += [("PILOT", 1_765_290_000_000 + i * 60_000, 95, "complete") for i in range(n_pilot)]
+    for i, (study, started, dur, status) in enumerate(rows):
+        name = f"co2r_{study}_{i}.csv"
+        shutil.copyfile(ROOT / "sample-data" / "synthetic_session.csv", lib.folder / name)
+        lib.put(SessionRecord(f"s{i}", name, study, started, started + dur * 1000, status, "Recorded", 1000 + i, started + dur * 1000, {"duration_s": dur, "breaths": dur // 4}))
+    e.library_changed()
+
+
+def test_the_recordings_page_uses_the_width_and_finds_sessions(win, qtbot):
+    from PySide6.QtWidgets import QApplication
+
+    from co2response.ui.settings.data import ACTIONS, BREATHS, FILE, STARTED, STUDY
+    from co2response.ui.widgets import size_text
+
+    e = win.engine
+    saved_sessions(e)
+    win.resize(2000, 1100)
+    win.open_settings("data")
+    page = win.settings_screen.pages["data"]
+    QApplication.processEvents()
+    page.refresh(e.snapshot(), force=True)
+    t = page.table
+
+    def column(c):
+        return [t.item(i, c).text() for i in range(t.rowCount())]
+
+    def fits():
+        shown = [c for c in range(t.columnCount()) if not t.isColumnHidden(c)]
+        return sum(t.columnWidth(c) for c in shown) <= t.viewport().width() and ACTIONS in shown
+
+    # a wide window: the form beside the sessions, every column (and every button) in view
+    assert page.width() > 1500 and page._side_by_side
+    assert page.rec_card.geometry().right() < page.list_card.geometry().left()
+    assert fits() and not t.isColumnHidden(FILE)
+    assert page.list_card.meta.text().startswith("4 sessions · ")
+    assert column(STUDY) == ["STUDY-01", "STUDY-01", "STUDY-01", "PILOT"]  # newest first
+    assert column(STARTED)[0].endswith(":00:00") or len(column(STARTED)[0]) == len("09 Dec 2026 12:30:53")  # to the second
+    for b in t.cellWidget(0, ACTIONS).findChildren(type(page.rec_btn)):
+        assert b.width() >= b.sizeHint().width()  # no button squeezed
+
+    # sort by a column, the other way on a second click
+    page._sort_by(STUDY)
+    assert column(STUDY)[0] == "PILOT"
+    page._sort_by(STUDY)
+    assert column(STUDY)[0] == "STUDY-01"
+    page._sort_by(BREATHS)
+    assert column(BREATHS) == ["75", "45", "23", "10"]  # most first
+
+    # filter by study code, file, date or status
+    page.filter.setText("pilot")
+    assert t.rowCount() == 1 and t.item(0, FILE).text() == "co2r_PILOT_3.csv"
+    page.filter.setText("recovered")
+    assert t.rowCount() == 1 and t.item(0, BREATHS).text() == "10"
+    page.filter.setText("nothing like this")
+    assert t.rowCount() == 0 and not t.isVisibleTo(page) and "No sessions match" in page.empty.text()
+    page.filter.clear()
+    assert t.rowCount() == 4
+
+    # a double click opens the session
+    opened = []
+    win.open_review = opened.append
+    t.cellDoubleClicked.emit(0, STUDY)
+    assert opened == [page.row_ids[0]]
+
+    # narrower windows: one above the other; the file name goes, then the study code (both in
+    # the tooltip), and the buttons stay in view
+    for width in (1366, 1100):  # 1100: about as narrow as the window goes
+        win.resize(width, 700)
+        QApplication.processEvents()
+        page.refresh(e.snapshot(), force=True)
+        assert not page._side_by_side and page.rec_card.geometry().bottom() < page.list_card.geometry().top()
+        assert fits() and not (t.isColumnHidden(STUDY) and not t.isColumnHidden(FILE)), width
+        assert t.isColumnHidden(FILE) == (width < 1366), width
+    assert t.item(0, BREATHS).toolTip().startswith("co2r_") and "study STUDY-01" in t.item(0, BREATHS).toolTip()
+    assert size_text(63.03e9) == "63.0 GB" and size_text(17.5e6) == "17.5 MB"
+
+
+def test_a_recording_in_the_list_counts_up_without_building_the_list_again(win):
+    from co2response.ui.settings.data import ACTIONS, LENGTH
+
+    e = win.engine
+    saved_sessions(e)
+    e.connect("simulator")
+    advance(win, 1)
+    win.toggle_recording()
+    win.open_settings("data")
+    page = win.settings_screen.pages["data"]
+    advance(win, 3)
+    row = page._recording_row
+    assert row is not None and "Recording" in page.rec_text.text() and page.rec_btn.text() == "Stop and save file"
+    buttons, before = page.table.cellWidget(row, ACTIONS), page.table.item(row, LENGTH).text()
+    advance(win, 5)
+    assert page.table.cellWidget(row, ACTIONS) is buttons  # the same row widgets: nothing rebuilt
+    assert page.table.item(row, LENGTH).text() != before
+    win.toggle_recording()
+    advance(win, 0.5)
+    assert page._recording_row is None and page.list_card.meta.text().startswith("5 sessions")
 
 
 def test_review_shows_the_response_and_saves_the_report(win, tmp_path, monkeypatch):

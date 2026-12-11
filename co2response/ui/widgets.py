@@ -56,6 +56,8 @@ def elapsed(s: float) -> str:
 
 
 def size_text(b: float) -> str:
+    if b >= 1e9:
+        return f"{b / 1e9:.1f} GB"
     return f"{b / 1e6:.1f} MB" if b >= 1e6 else f"{max(1, round(b / 1e3))} kB"
 
 
@@ -428,12 +430,14 @@ def scroll_page(inner: QWidget, max_width: int | None = None) -> QScrollArea:
     sa.setWidgetResizable(True)
     sa.setFrameShape(QFrame.Shape.NoFrame)
     if max_width:
+        # the page takes the width there is, up to max_width (not only the width its
+        # contents ask for at the least, which left a narrow column on a wide window)
         wrap = QWidget()
         lay = QHBoxLayout(wrap)
         lay.setContentsMargins(0, 0, 0, 0)
         inner.setMaximumWidth(max_width)
-        lay.addWidget(inner)
-        lay.addStretch(1)
+        lay.addWidget(inner, 1)
+        lay.addStretch(0)
         sa.setWidget(wrap)
     else:
         sa.setWidget(inner)

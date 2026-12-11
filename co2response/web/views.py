@@ -59,6 +59,8 @@ def stamp(ms: float) -> str:
 
 
 def size_text(b: float) -> str:
+    if b >= 1e9:
+        return f"{b / 1e9:.1f} GB"
     return f"{b / 1e6:.1f} MB" if b >= 1e6 else f"{max(1, round(b / 1e3))} kB"
 
 

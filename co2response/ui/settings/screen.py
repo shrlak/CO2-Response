@@ -72,7 +72,7 @@ class SettingsScreen(QWidget):
             "display": DisplayPage(engine, window),
             "data": DataPage(engine, window),
         }
-        widths = {"alarms": 760, "display": 760, "data": 1000}
+        widths = {"alarms": 760, "display": 760, "data": 1600}
         for key, _ in TABS:
             self.stack.addWidget(scroll_page(self.pages[key], widths.get(key)))
         self.group.idClicked.connect(self._select_index)

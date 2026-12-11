@@ -6,7 +6,7 @@ Every recording is saved as **one CSV file** that holds everything about the ses
 
 1. Press **Record** on the monitor (or **Start recording** in **Settings > Recordings**).
 2. While it records, the file `co2r_<study code>_<YYYYMMDD-HHMMSS>.csv` is written to the sessions folder every second (**Documents/CO2-Response/sessions**, or `sessionsDir` in `settings.json`). If the app crashes or the laptop restarts, at most the last second is lost; the next time the app opens it lists the recording as **Recovered**.
-3. Press **Stop rec**. The file is finished and listed in **Settings > Recordings**, where you can open, export or delete it (replay is in **Settings > Connection**).
+3. Press **Stop rec**. The file is finished and listed in **Settings > Recordings**, where you can open, export or delete it (replay is in **Settings > Connection**). In the desktop app the list can be filtered (study code, file name, date or status) and sorted by any column (click its title); a double click opens a session.
 
 The sessions folder holds the CSV files themselves plus a small `index.json` with each session's status and summary. Copy the CSVs to the lab's storage like any other data file.
 
