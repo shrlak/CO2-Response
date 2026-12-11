@@ -478,7 +478,10 @@ def test_the_recordings_page_uses_the_width_and_finds_sessions(win, qtbot):
     # a wide window: the form beside the sessions, every column (and every button) in view
     assert page.width() > 1500 and page._side_by_side
     assert page.rec_card.geometry().right() < page.list_card.geometry().left()
-    assert fits() and not t.isColumnHidden(FILE)
+    widths = f"room {t.viewport().width()}, page {page.width()}, columns " + ", ".join(
+        f"{t.horizontalHeaderItem(c).text()!r} {t.columnWidth(c)}/{t.sizeHintForColumn(c)}/{t.horizontalHeader().sectionSizeHint(c)}" for c in range(t.columnCount())
+    )
+    assert fits() and not t.isColumnHidden(FILE), widths
     assert page.list_card.meta.text().startswith("4 sessions · ")
     assert column(STUDY) == ["STUDY-01", "STUDY-01", "STUDY-01", "PILOT"]  # newest first
     assert column(STARTED)[0].endswith(":00:00") or len(column(STARTED)[0]) == len("09 Dec 2026 12:30:53")  # to the second

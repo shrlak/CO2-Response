@@ -341,10 +341,14 @@ MOVE_TO_APPLICATIONS = (
 )
 
 
+def _translocated(p: Path) -> bool:
+    return TRANSLOCATED in p.as_posix()
+
+
 def translocated_original(app: Path) -> Path | None:
     """Where an app that macOS runs translocated really is (asked of macOS, 10.12 and later:
     SecTranslocateCreateOriginalPathForURL), or None when that cannot be told."""
-    if TRANSLOCATED not in str(app) or sys.platform != "darwin":
+    if not _translocated(app) or sys.platform != "darwin":
         return None
     try:
         import ctypes
@@ -389,7 +393,7 @@ def install_target(platform: str = sys.platform, executable: str | None = None, 
         app = exe.parents[2] if len(exe.parents) > 2 else None
         if app is None or app.suffix != ".app":
             return None
-        if TRANSLOCATED in str(app):
+        if _translocated(app):
             original = translocated_original(app)
             if original is not None and original.suffix == ".app" and original.is_dir():
                 return original
@@ -406,8 +410,8 @@ def install_problem(target: Path | None, platform: str = sys.platform) -> str | 
     or None when it can be (or ``target`` is not known: that is reported on its own)."""
     if target is None:
         return None
-    on_mac_image = platform == "darwin" and (TRANSLOCATED in str(target) or str(target).startswith("/Volumes/"))
-    if TRANSLOCATED not in str(target) and _can_write(target.parent):
+    on_mac_image = platform == "darwin" and (_translocated(target) or target.as_posix().startswith("/Volumes/"))
+    if not _translocated(target) and _can_write(target.parent):
         return None
     if on_mac_image:
         return MOVE_TO_APPLICATIONS

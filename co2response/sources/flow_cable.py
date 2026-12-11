@@ -367,6 +367,8 @@ class FlowCableSource(ThreadedSource):
         started = time.monotonic()
         dt = 0.001  # the packet spacing, learnt as it goes
         last_t: float | None = None
+        #: the time given to the last sample, so a burst never starts before it
+        last_sample = -math.inf
         announced = False
         while not self._closing:
             data = ser.read(max(1, ser.in_waiting))
@@ -391,9 +393,14 @@ class FlowCableSource(ThreadedSource):
             last_t = now
             k = len(flows)
             ps = self.pressure
-            for i, (f, raw) in enumerate(flows):  # spread a burst evenly back from its arrival
+            # spread a burst evenly back from its arrival, but not back past the last
+            # burst's samples (a burst that came soon after the last is squeezed in)
+            first = max(now - (k - 1) * dt, min(now, last_sample + 1e-6))
+            step = (now - first) / (k - 1) if k > 1 else 0.0
+            for i, (f, raw) in enumerate(flows):
                 paw = ps.cmh2o(raw) if ps is not None and raw is not None else math.nan
-                self._q.put(FlowSample(now - (k - 1 - i) * dt, f, paw))  # type: ignore[arg-type]
+                self._q.put(FlowSample(first + i * step, f, paw))  # type: ignore[arg-type]
+            last_sample = now
         return "stream"
 
     def _poll(self, ser) -> None:
