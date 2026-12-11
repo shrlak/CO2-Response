@@ -266,6 +266,7 @@ def check_and_stage(
     folder: Path | None = None,
     force: bool = False,
     platform: str = sys.platform,
+    executable: str | None = None,
     get_json: GetJson = default_get_json,
     open_url: OpenUrl = default_open_url,
     now: Callable[[], float] = time.time,
@@ -301,6 +302,11 @@ def check_and_stage(
     if kind not in SELF_INSTALLING:
         _write_state(folder, state)
         return f"{APP_NAME} {info.tag} is available (this is {current})."
+    problem = update_problem(kind, platform, executable)
+    if problem:  # it could not be installed here: say what to do, and download nothing
+        state["last_error"] = f"{APP_NAME} {info.tag} is out, but this copy cannot update itself. {problem}"
+        _write_state(folder, state)
+        return state["last_error"]
     if staged and staged.get("tag") == info.tag:
         _write_state(folder, state)
         return f"Update {info.tag} is downloaded and installs the next time the app starts."
@@ -321,16 +327,106 @@ def check_and_stage(
 # ------------------------------------------------------------------ install
 
 
+#: part of the path of an app that macOS runs "translocated" (App Translocation): an app that
+#: came from the internet and was opened from the disk image, or where it was downloaded,
+#: without being moved in Finder first, runs from a read-only copy of itself under
+#: /private/var/folders/…/AppTranslocation/<id>/d/, where nothing can be written beside it
+TRANSLOCATED = "/AppTranslocation/"
+
+MOVE_TO_APPLICATIONS = (
+    "macOS runs this copy of CO2-Response from a read-only place, because it was opened from the "
+    "disk image or from where it was downloaded, so it cannot update itself. To fix it: quit "
+    "CO2-Response, drag it into the Applications folder in Finder, and open it from there. "
+    "Updates then install by themselves."
+)
+
+
+def _translocated(p: Path) -> bool:
+    return TRANSLOCATED in p.as_posix()
+
+
+def translocated_original(app: Path) -> Path | None:
+    """Where an app that macOS runs translocated really is (asked of macOS, 10.12 and later:
+    SecTranslocateCreateOriginalPathForURL), or None when that cannot be told."""
+    if not _translocated(app) or sys.platform != "darwin":
+        return None
+    try:
+        import ctypes
+
+        cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        sec = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
+        cf.CFURLCreateFromFileSystemRepresentation.restype = ctypes.c_void_p
+        cf.CFURLCreateFromFileSystemRepresentation.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_bool]
+        cf.CFURLGetFileSystemRepresentation.restype = ctypes.c_bool
+        cf.CFURLGetFileSystemRepresentation.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_char_p, ctypes.c_long]
+        cf.CFRelease.argtypes = [ctypes.c_void_p]
+        sec.SecTranslocateCreateOriginalPathForURL.restype = ctypes.c_void_p
+        sec.SecTranslocateCreateOriginalPathForURL.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        raw = os.fsencode(app)
+        url = cf.CFURLCreateFromFileSystemRepresentation(None, raw, len(raw), True)
+        if not url:
+            return None
+        try:
+            original = sec.SecTranslocateCreateOriginalPathForURL(url, None)
+        finally:
+            cf.CFRelease(url)
+        if not original:
+            return None
+        try:
+            buf = ctypes.create_string_buffer(4096)
+            ok = cf.CFURLGetFileSystemRepresentation(original, True, buf, len(buf))
+        finally:
+            cf.CFRelease(original)
+        return Path(os.fsdecode(buf.value)) if ok and buf.value else None
+    except Exception:  # noqa: BLE001  (no such function, or anything else: then it cannot be told)
+        return None
+
+
 def install_target(platform: str = sys.platform, executable: str | None = None, kind: str = "app") -> Path | None:
     """What gets replaced: the .exe (Windows), the .app (macOS) or the app's folder (Linux);
-    for the terminal program, its one file on every system."""
+    for the terminal program, its one file on every system. A Mac app that macOS runs
+    translocated is replaced where it really is, when macOS says where that is."""
     exe = Path(executable or sys.executable)
     if platform == "win32" or kind == "terminal":
         return exe
     if platform == "darwin":
         app = exe.parents[2] if len(exe.parents) > 2 else None
-        return app if app is not None and app.suffix == ".app" else None
+        if app is None or app.suffix != ".app":
+            return None
+        if _translocated(app):
+            original = translocated_original(app)
+            if original is not None and original.suffix == ".app" and original.is_dir():
+                return original
+        return app
     return exe.parent
+
+
+def _can_write(folder: Path) -> bool:
+    return os.access(folder, os.W_OK)
+
+
+def install_problem(target: Path | None, platform: str = sys.platform) -> str | None:
+    """Why an update could not be put in place at ``target``, in words that say what to do,
+    or None when it can be (or ``target`` is not known: that is reported on its own)."""
+    if target is None:
+        return None
+    on_mac_image = platform == "darwin" and (_translocated(target) or target.as_posix().startswith("/Volumes/"))
+    if not _translocated(target) and _can_write(target.parent):
+        return None
+    if on_mac_image:
+        return MOVE_TO_APPLICATIONS
+    return (
+        f"This user cannot change the folder {target.parent}, so updates cannot be installed there. "
+        f"Move {target.name} to a folder you can change (your Desktop or Documents folder, for example) and open it from there."
+    )
+
+
+def update_problem(kind: str = "app", platform: str = sys.platform, executable: str | None = None) -> str | None:
+    """Why this standalone build cannot update itself where it is (``install_problem``), or
+    None. Only for the real standalone builds, or a given ``executable`` (the tests)."""
+    if kind not in SELF_INSTALLING or (executable is None and not is_frozen()):
+        return None
+    return install_problem(install_target(platform, executable, kind), platform)
 
 
 def launch_path(target: Path, platform: str = sys.platform, kind: str = "app") -> Path:
@@ -501,6 +597,11 @@ def install_staged(
         return None
     target = install_target(platform, executable, kind)
     state = _read_state(folder)
+    problem = install_problem(target, platform)
+    if problem:
+        state["last_error"] = f"Update {staged.get('tag')} could not be installed. {problem} {current} stays."
+        _write_state(folder, state)
+        return None
     try:
         if target is None or not target.exists():
             raise UpdateError("Could not tell where this app is installed.")
@@ -546,7 +647,7 @@ def update_now(
     version in place. ``installing()`` is called just before files are swapped: from then
     on the caller must let it finish."""
     folder = folder or updates_dir(kind)
-    msg = check_and_stage(current, kind=kind, folder=folder, force=True, platform=platform, get_json=get_json, open_url=open_url, progress=progress)
+    msg = check_and_stage(current, kind=kind, folder=folder, force=True, platform=platform, executable=executable, get_json=get_json, open_url=open_url, progress=progress)
     if installing is not None and staged_update(folder) is not None:
         installing()
     tag = install_staged(kind=kind, folder=folder, platform=platform, executable=executable, current=current, run=run)
@@ -686,12 +787,15 @@ class UpdateJob:
 
     def prepare(self) -> bool:
         """Find (and download) the newer version. True when there is one ready to install."""
-        k = {key: v for key, v in self.kwargs.items() if key in ("folder", "platform", "get_json", "open_url")}
+        k = {key: v for key, v in self.kwargs.items() if key in ("folder", "platform", "executable", "get_json", "open_url")}
         self.message = check_and_stage(self.current, kind=self.kind, force=True, progress=self._progress, **k)
         folder = self.kwargs.get("folder")
         if self.kind in SELF_INSTALLING:
             staged = staged_update(folder, self.kind)
             self.tag = str(staged["tag"]) if staged and is_newer(str(staged.get("tag", "")), self.current) else None
+            problem = update_problem(self.kind, k.get("platform", sys.platform), k.get("executable"))
+            if self.tag and problem:  # downloaded before, but it could not be installed here
+                self.tag, self.message = None, f"{APP_NAME} {self.tag} is downloaded, but this copy cannot update itself. {problem}"
         else:  # pip or git: only when GitHub answered now (installing needs it too)
             self.tag = None if read_state(folder, self.kind).get("last_error") else available_update(self.kind, self.current, folder)
         self.ready = self.tag is not None

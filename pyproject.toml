@@ -59,6 +59,7 @@ python_version = "3.10"
 ignore_missing_imports = true
 files = [
     "co2response/processing",
+    "co2response/engine/co2_trace.py",
     "co2response/alarms",
     "co2response/storage",
     "co2response/sim",

@@ -265,6 +265,7 @@ def test_test_keys_trends_and_taking_a_breath_out_by_hand(page, site_url):
     page.select_option("#trend-series", "rr")
     sync_api.expect(page.locator("#tab-trend")).to_have_text("RR trend")
     page.select_option("#trend-series", "etco2")
+    sync_api.expect(page.locator("#trend-meta")).to_contain_text("CO2 waveform behind")
     # some baseline, then rebreathing at 5× so the first 30 s left out of the fit pass in 6 s
     page.locator('[data-act="open-settings"]').last.click()
     page.locator("#nav-data").click()

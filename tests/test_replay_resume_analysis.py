@@ -172,6 +172,9 @@ def test_a_saved_recording_resumes_from_its_csv_and_carries_on(tmp_path):
     assert len(e2.trend) == n1 and [m.label for m in e2.markers] == ["Baseline"]
     assert e2.test_state().phase == "baseline"
     assert e2.trend_line(0)[0] and e2.trend[-1].t < e2.clock() / 1000  # the smooth EtCO2 line is back too
+    # and the CO2 waveform behind the breaths, on the same clock
+    xs, ys, _ = e2.co2_trace.line(0, max_points=100_000)
+    assert xs[0] <= e2.trend[0].t and e2.trend[-1].t <= xs[-1] < e2.clock() / 1000 and max(ys) >= max(q.etco2 for q in e2.trend) - 1
     assert e2.snapshot().resumed_from == first.path.name
     with pytest.raises(ValueError):
         e2.resume_session(s1, first.path.name)  # one recording at a time

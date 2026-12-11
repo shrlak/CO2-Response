@@ -285,7 +285,8 @@ def trend(
     line: tuple[Sequence[float], Sequence[float], Sequence[bool]] | None = None,
 ) -> Image.Image:
     """One value per breath against time: a line with a dot on every breath. The line
-    joins the breaths, or is ``line`` (times, values, joins-the-next: the smooth EtCO2 line)."""
+    joins the breaths, or is ``line`` (times, values, joins-the-next: the CO2 waveform behind the
+    EtCO2 breaths, drawn thinner)."""
     p = Pic(w, h, PANEL)
     ax = Axes(p, t0, t1, 0, ymax)
 
@@ -307,7 +308,7 @@ def trend(
         p.line(pts, color, 2)
     else:
         for run in line_runs(line):
-            p.line([(ax.px(a), ax.py(min(ymax, b))) for a, b in run if t0 <= a <= t1 and math.isfinite(b)], color, 2.5)
+            p.line([(ax.px(a), ax.py(min(ymax, b))) for a, b in run if t0 <= a <= t1 and math.isfinite(b)], color, 1.5)
     for X, Y in pts:
         p.dot(X, Y, 4, fill=color)
     return p.done()

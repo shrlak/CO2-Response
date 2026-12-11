@@ -293,6 +293,76 @@ def test_macos_failures_detach_the_image_and_keep_the_old_app(tmp_path, kw):
     assert ["hdiutil", "detach"] in fake.cmds and not (tmp_path / "Applications" / "CO2-Response.app.new").exists()
 
 
+def translocated_app(tmp_path) -> Path:
+    """The read-only copy macOS runs when an app was opened from the disk image or where it was
+    downloaded (App Translocation)."""
+    app = tmp_path / "private" / "var" / "folders" / "cy" / "T" / "AppTranslocation" / "D0D3E1CA" / "d" / "CO2-Response.app"
+    (app / "Contents" / "MacOS").mkdir(parents=True)
+    (app / "Contents" / "MacOS" / "CO2-Response").write_bytes(b"old mac program")
+    return app
+
+
+def test_a_translocated_mac_app_says_how_to_fix_it_and_downloads_nothing(tmp_path, monkeypatch):
+    # the report: "[Errno 30] Read-only file system: '/private/var/folders/…/AppTranslocation/…/d/CO2-Response.app.new'"
+    app = translocated_app(tmp_path)
+    exe = str(app / "Contents" / "MacOS" / "CO2-Response")
+    monkeypatch.setattr(updater, "translocated_original", lambda a: None)  # macOS could not say where it really is
+    net = Net(release(asset="CO2-Response.dmg", payload=b"dmg"), b"dmg")
+    msg = updater.check_and_stage("0.7.0", folder=tmp_path / "updates", force=True, platform="darwin", executable=exe, get_json=net.get_json, open_url=net.open_url)
+    assert msg.startswith("CO2-Response v0.8.0 is out, but this copy cannot update itself.")
+    assert "drag it into the Applications folder in Finder" in msg and "Errno" not in msg
+    assert net.calls == [updater.API_LATEST] and updater.staged_update(tmp_path / "updates") is None  # nothing downloaded
+    assert updater.read_state(tmp_path / "updates")["latest"] == "v0.8.0"  # the header still says a newer version is out
+
+    # an update downloaded before (as 0.11.0 did) is not tried: nothing is mounted or written
+    stage(tmp_path, "v0.8.0", b"dmg bytes", "CO2-Response.dmg")
+    fake = FakeMac()
+    assert updater.install_staged(folder=tmp_path / "updates", platform="darwin", executable=exe, current="0.7.0", run=fake) is None
+    err = updater.read_state(tmp_path / "updates")["last_error"]
+    assert err.startswith("Update v0.8.0 could not be installed. macOS runs this copy") and err.endswith("0.7.0 stays.")
+    assert fake.cmds == [] and not app.with_name("CO2-Response.app.new").exists()
+
+    # Update now: not offered, and it says why (the monitor is not closed for nothing)
+    job = updater.UpdateJob("app", "0.7.0", folder=tmp_path / "updates", platform="darwin", executable=exe, get_json=net.get_json, open_url=net.open_url)
+    assert not job.prepare() and job.tag is None and "drag it into the Applications folder" in job.message
+
+
+def test_a_translocated_mac_app_is_updated_where_it_really_is(tmp_path, monkeypatch):
+    app = translocated_app(tmp_path)
+    real = mac_app(tmp_path)  # where it really is, for example the Downloads folder
+    monkeypatch.setattr(updater, "translocated_original", lambda a: real if a == app else None)
+    exe = str(app / "Contents" / "MacOS" / "CO2-Response")
+    assert updater.install_target("darwin", exe) == real and updater.update_problem("app", "darwin", exe) is None
+    stage(tmp_path, "v0.8.0", b"dmg bytes", "CO2-Response.dmg")
+    assert updater.install_staged(folder=tmp_path / "updates", platform="darwin", executable=exe, current="0.7.0", run=FakeMac()) == "v0.8.0"
+    assert (real / "Contents" / "MacOS" / "CO2-Response").read_bytes() == b"new mac program"
+    assert (app / "Contents" / "MacOS" / "CO2-Response").read_bytes() == b"old mac program"  # the read-only copy is left alone
+    assert updater.restart_command("app", ["--sim"], platform="darwin", executable=exe) == [str(real / "Contents" / "MacOS" / "CO2-Response"), "--sim"]
+
+
+def test_an_app_in_a_folder_this_user_cannot_change_says_so(tmp_path, monkeypatch):
+    exe = tmp_path / "Program Files" / "CO2-Response.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"old")
+    monkeypatch.setattr(updater, "_can_write", lambda folder: folder != exe.parent)
+    net = Net(release(asset="CO2-Response.exe", payload=b"new"), b"new")
+    msg = updater.check_and_stage("0.7.0", folder=tmp_path / "updates", force=True, platform="win32", executable=str(exe), get_json=net.get_json, open_url=net.open_url)
+    assert f"cannot change the folder {exe.parent}" in msg and "Move CO2-Response.exe to a folder you can change" in msg
+    assert updater.staged_update(tmp_path / "updates") is None and exe.read_bytes() == b"old"
+    # a Mac app on the disk image itself (read-only, not translocated): move it to Applications
+    monkeypatch.setattr(updater, "_can_write", lambda folder: False)
+    assert updater.install_problem(Path("/Volumes/CO2-Response/CO2-Response.app"), "darwin") == updater.MOVE_TO_APPLICATIONS
+    # the check is only for the real standalone app (or a given program), never for a pip or git install
+    assert updater.update_problem("pip", "win32", str(exe)) is None and updater.update_problem("app", "win32") is None
+
+
+def test_where_a_translocated_app_really_is_needs_macos():
+    # anywhere else, or for an app that is not translocated, there is nothing to ask
+    assert updater.translocated_original(Path("/Applications/CO2-Response.app")) is None
+    if sys.platform != "darwin":
+        assert updater.translocated_original(Path("/private/var/folders/x/T/AppTranslocation/1/d/CO2-Response.app")) is None
+
+
 def test_where_the_app_is_installed():
     assert updater.install_target("win32", r"C:\Apps\CO2-Response.exe") == Path(r"C:\Apps\CO2-Response.exe")
     assert updater.install_target("darwin", "/Applications/CO2-Response.app/Contents/MacOS/CO2-Response") == Path("/Applications/CO2-Response.app")

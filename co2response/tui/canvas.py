@@ -441,8 +441,8 @@ def draw_trend(
     line: tuple[Sequence[float], Sequence[float], Sequence[bool]] | None = None,
 ) -> None:
     """One value per breath against time (seconds on any clock; t0..t1 is shown). The
-    breaths are joined by a line, or ``line`` (times, values, joins-the-next: the smooth
-    EtCO2 line) is drawn instead."""
+    breaths are joined by a line, or ``line`` (times, values, joins-the-next: the CO2
+    waveform behind the EtCO2 breaths) is drawn instead, thin."""
     ax = Axes(cv, t0, t1, 0, ymax, left=5, bottom=2, top=1)
 
     def clock(sec: float) -> str:
@@ -459,7 +459,7 @@ def draw_trend(
             for y in range(4 * ax.r0, 4 * ax.r1, 2):
                 cv.dot(x, y, "grey62")
             cv.text(min(ax.c1 - 1, x // 2 + 1), ax.r0, label[: max(1, ax.c1 - x // 2 - 1)], "grey62")
-    # a line graph: the breaths joined by a line (or the smooth line), each breath a dot
+    # a line graph: the breaths joined by a line (or the CO2 waveform), each breath a dot
     if line is not None:
         for run in line_runs(line):
             prev = None
@@ -469,7 +469,7 @@ def draw_trend(
                     continue
                 q = (ax.px(a), ax.py(min(ymax, b)))
                 if prev is not None:
-                    cv.line(*prev, *q, style, thick=True)
+                    cv.line(*prev, *q, style)
                 prev = q
     prev = None
     dots = []

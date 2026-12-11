@@ -338,7 +338,7 @@ class GraphPanel(SwipeToClear, Panel):
             draw_response(cv, res, title=s.settings.study_code)
         else:
             series = {"etco2": ("EtCO2 (mmHg) per breath", "etco2", COLOR["co2"]), "mv": ("MV of each breath (L/min)", "mv_breath", COLOR["flow"])}[mode]
-            self.border_subtitle = "one point per breath, a smooth line through them" if mode == "etco2" else "one point per breath, joined by a line"
+            self.border_subtitle = "one point per breath, the CO2 waveform behind them" if mode == "etco2" else "one point per breath, joined by a line"
             pts = engine.trend
             now = s.now / 1000
             t1 = max(now, pts[-1].t if pts else now)
@@ -351,7 +351,7 @@ class GraphPanel(SwipeToClear, Panel):
             a = s.settings.alarms
             limits = [(a.high_mm_hg, "gold1")] + ([(a.stop_mm_hg, "red")] if a.stop_mm_hg is not None else []) if mode == "etco2" else []
             markers = [(m.t / 1000, m.label) for m in engine.markers]
-            draw_trend(cv, [q.t for q in ok], vals, t0, t1, ymax, series[2], series[0], limits, markers, engine.trend_line(t0) if mode == "etco2" else None)
+            draw_trend(cv, [q.t for q in ok], vals, t0, t1, ymax, series[2], series[0], limits, markers, engine.co2_trace.line(t0, t1, 800) if mode == "etco2" else None)
         self.update(cv.render())
 
 
@@ -516,7 +516,7 @@ class PicGraph(SwipeToClear, PicBox):
         a = s.settings.alarms
         limits = ([(a.high_mm_hg, px.ALARM_MED)] + ([(a.stop_mm_hg, px.ALARM_HIGH)] if a.stop_mm_hg is not None else [])) if mode == "etco2" else []
         markers = [(m.t / 1000, m.label) for m in engine.markers]
-        self.show(px.trend(pw, ph, [q.t for q in ok], vals, t0, t1, ymax, series[2], series[0], limits, markers, engine.trend_line(t0) if mode == "etco2" else None))
+        self.show(px.trend(pw, ph, [q.t for q in ok], vals, t0, t1, ymax, series[2], series[0], limits, markers, engine.co2_trace.line(t0, t1, max(400, pw)) if mode == "etco2" else None))
 
 
 # ------------------------------------------------------------------ pickers

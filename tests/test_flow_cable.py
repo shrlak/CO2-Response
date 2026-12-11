@@ -203,6 +203,42 @@ def collect(src, seconds: float) -> list:
     return items
 
 
+def test_a_burst_soon_after_the_last_is_not_timed_before_it(monkeypatch):
+    """Samples come in bursts, each spread back from when it arrived. A big burst just after
+    a small one (a slow computer catching up) must not be timed before that one's samples."""
+    from co2response.sources import flow_cable
+
+    times = [0.0, 0.5, 0.5001, 0.5002, 0.6]  # started, then each read
+
+    def clock() -> float:
+        return times.pop(0) if len(times) > 1 else times[0]
+
+    monkeypatch.setattr(flow_cable.time, "monotonic", clock)
+    one = packet(1.0, False)
+    bursts = [one * 3, one * 2, one * 60, one * 5]  # the first finds the packet length
+
+    src = FlowCableSource("FAKE")
+    src._sensor, src._serial = "SFM3300-D", "1"
+
+    class Port:
+        in_waiting = 0
+
+        def write(self, data: bytes) -> int:
+            return len(data)
+
+        def read(self, n: int = 1) -> bytes:
+            if not bursts:
+                src._closing = True
+                return b""
+            return bursts.pop(0)
+
+    assert src._stream(Port()) == "stream"
+    samples = [i for i in src.poll() if isinstance(i, FlowSample)]
+    assert len(samples) > 60
+    assert all(b.t >= a.t for a, b in zip(samples, samples[1:]))
+    assert samples[-1].t == 0.6
+
+
 @pytest.mark.parametrize("stream", [True, False])
 def test_the_cable_end_to_end(stream):
     cable = FakeCable(stream=stream)
