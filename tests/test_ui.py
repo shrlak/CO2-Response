@@ -23,8 +23,10 @@ from co2response.settings import SettingsStore  # noqa: E402
 @pytest.fixture
 def win(qtbot, tmp_path):
     from co2response.ui import theme
+    from co2response.ui.app import load_fonts
     from co2response.ui.main_window import MainWindow
 
+    load_fonts()  # the app's own font, as the app loads it: the layout depends on its widths
     theme.current = theme.DARK
     eng = MonitorEngine(store=SettingsStore(tmp_path / "cfg"), audio=SilentAudio(), clock=Clock(), port_lister=lambda: [], sessions_dir=tmp_path / "sessions", prevent_sleep=False)
     w = MainWindow(eng)
