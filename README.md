@@ -83,7 +83,11 @@ How it installs depends on what you downloaded:
 | **Install script or pip** | Checks once a day whether a newer version is out and says so; **Update** reinstalls it from GitHub with pip (about a minute) and restarts. |
 | **A copy of the repository** | The same check; **Update** runs `git pull`. |
 
-Nothing changes during a recording. The standalone builds keep the previous version beside them (`CO2-Response.exe.old`, `CO2-Response.app.old`, `CO2-Response.old/`, `co2response-terminal.old`), and if an update cannot be installed the current version simply keeps running. Turn the automatic part off in **Settings → General → Updates**, or set the environment variable `CO2R_NO_UPDATE=1` for a computer that must never change (that also hides the update button and the `u` key's update). Every recording's header says which version made it. From the command line, any installation updates with:
+Nothing changes during a recording. The standalone builds keep the previous version beside them (`CO2-Response.exe.old`, `CO2-Response.app.old`, `CO2-Response.old/`, `co2response-terminal.old`), and if an update cannot be installed the current version simply keeps running. Turn the automatic part off in **Settings → General → Updates**, or set the environment variable `CO2R_NO_UPDATE=1` for a computer that must never change (that also hides the update button and the `u` key's update). Every recording's header says which version made it.
+
+**On a Mac, keep the app in Applications.** Opened straight from the disk image or from the Downloads folder, without being moved in Finder first, CO2-Response is run by macOS from a read-only copy of itself (App Translocation), and it cannot install an update beside that copy. When macOS can say where the app really is and that folder can be changed, the update goes there instead. Otherwise the app says what to do: quit it, drag **CO2-Response** into **Applications** in Finder and open it from there; updates then install by themselves. (Version 0.12.0 and earlier only showed `[Errno 30] Read-only file system`; the fix is the same.) On any computer, an app in a folder its user cannot change (for example `Program Files` without administrator rights) says so too, before anything is downloaded.
+
+From the command line, any installation updates with:
 
 ```bash
 co2response --update
