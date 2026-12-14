@@ -12,8 +12,8 @@ import pytest
 from test_engine import Clock, make_engine, run
 
 from co2response import barometer as bm
-from co2response.engine.monitor import suggest_co2_delay_ms
 from co2response.forms import BAROMETER_FIELDS, patch_for
+from co2response.processing.metrics import suggest_co2_delay_ms
 from co2response.settings import BarometerSettings, ProcessingOptions, SettingsStore, sanitize_barometer, sanitize_processing
 
 # replies recorded from the real services (Dec 2026), trimmed
@@ -436,10 +436,17 @@ def test_engine_puts_the_suggestion_into_the_settings(tmp_path):
 
 
 def test_location_check_says_which_location_services_the_app_can_use(monkeypatch, capsys):
+    # the real check runs in its own process: loading Qt's positioning plugins here can
+    # crash Qt's font loading in later tests (where PySide6-Addons is installed)
+    import subprocess
+    import sys
+
     import co2response.ui.location as loc
     from co2response.__main__ import main
 
-    assert isinstance(loc.location_sources(), list)  # [] where Qt's positioning is not installed
+    code = "import co2response.ui.location as l; print(isinstance(l.location_sources(), list))"
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert run.stdout.strip() == "True", run.stderr  # [] where Qt's positioning is not installed
     monkeypatch.setattr(loc, "location_sources", lambda: ["corelocation"])
     assert main(["--location-check"]) == 0
     assert "Location services: corelocation" in capsys.readouterr().out

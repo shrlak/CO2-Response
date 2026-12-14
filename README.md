@@ -681,7 +681,7 @@ The host sends `INFO`, `START`, `STOP`, `RATE <hz>` and, to firmware that says `
 
 ### 5.5 The monitor engine (`co2response/engine/monitor.py`)
 
-The engine is the whole data path, with no user-interface code:
+The engine is the whole data path, with no user-interface code: (`MonitorEngine` in `monitor.py`, with the rebreathing test, the hardware around the board, recording and the barometric pressure in their own files next to it):
 
 ```
 source → line parser → sequence tracker → processing pipeline → breaths → numbers / trend → alarm engine → recorder
@@ -960,7 +960,7 @@ The simulator emulates either board (**Settings**, `--board`, or `h` in the term
 
 A physiological model (`physiology.py`) generates the CO2 and flow waveforms. Every value the monitor shows can be set: EtCO2 and FiCO2, RR, VT and the I:E ratio (and so peak inspiratory flow), the capnogram's shape, a CO2 rise with an adjustable breathing response, apnea, unplugged sensors, a stalled data stream, sensor noise, ADC spikes, partial breaths, serial line errors and a miscalibrated flow sensor. An emulated firmware (`core.py`) turns the waveforms into real protocol lines with real checksums and sequence numbers.
 
-A **whole simulated test** is a situation that also presses the test keys (`engine/monitor.py`, `_run_sim_test`): baseline, the "valve" (which decides whether the simulated CO2 rises), the end of the test when the stop alarm sounds or the CO2 stops rising, then recovery. It is timed on the simulated clock, so at 10× the whole test takes about 20 s, and the engine scales its own test timers, the skipped first seconds and the steadiness window by the same factor, so the fit is the same at any speed. The simulated board has a valve output.
+A **whole simulated test** is a situation that also presses the test keys (`engine/test_workflow.py`, `_run_sim_test`): baseline, the "valve" (which decides whether the simulated CO2 rises), the end of the test when the stop alarm sounds or the CO2 stops rising, then recovery. It is timed on the simulated clock, so at 10× the whole test takes about 20 s, and the engine scales its own test timers, the skipped first seconds and the steadiness window by the same factor, so the fit is the same at any speed. The simulated board has a valve output.
 
 `controls.py` lists the panel's sliders, switches and situations ([§1](#simulation-panel)); the desktop window and the browser page both build their panel from it. The old single-choice scenarios (`normal`, `co2Ramp`, `apnea`, `co2Disconnect`, `noData`, `noisy`, `artifacts`) still work, and a test runs every situation through the real engine and checks the monitor reads what was set.
 
@@ -1040,7 +1040,12 @@ co2response/                    the monitor (python -m co2response)
     labchart.py                 reads a LabChart (PowerLab) text export and turns it into a session
     capno_export.py             puts a Capnostream 35's exported CO2 (a file, after the study) together with an Arduino recording's flow
   engine/
-    monitor.py                  the engine: everything between the source and the screen
+    monitor.py                  the engine: everything between the source and the screen (connection, data path, checks, alarms, snapshot)
+    test_workflow.py            its rebreathing test: markers, phases, the whole simulated test, the response graph
+    hardware.py                 its hardware around the board: Capnostream, flow cable, button, reed switch, valve, hardware check, calibration captures
+    recording.py                its recording: start, stop, continue a saved file, exports of the live session
+    barometric.py               its barometric pressure, kept up to date from the weather where the monitor is
+    common.py                   what those share: limits, helpers, the snapshot the screens read
     co2_trace.py                the CO2 waveform of the whole test, kept small, for the EtCO2 trend
     link_test.py                the hardware check
   ui/                           desktop window (PySide6): monitor, settings pages, session review
