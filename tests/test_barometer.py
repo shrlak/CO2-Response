@@ -111,7 +111,24 @@ def test_windows_location_services_answer():
     assert fix.accuracy_km == pytest.approx(0.065)
     assert bm.parse_windows_location("") is None
     assert bm.parse_windows_location("NaN,NaN,NaN") is None
-    assert bm.windows_location(run=lambda *a, **k: pytest.fail("ran")) is None or bm.sys.platform == "win32"
+
+
+def test_windows_location_services_only_asked_on_windows(monkeypatch):
+    from types import SimpleNamespace
+
+    calls = []
+
+    def powershell(cmd, **kw):
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0, stdout="40.4432,-79.9439,65\r\n")
+
+    monkeypatch.setattr(bm.sys, "platform", "darwin")
+    assert bm.windows_location(run=powershell) is None and calls == []
+    monkeypatch.setattr(bm.sys, "platform", "win32")
+    fix = bm.windows_location(run=powershell)
+    assert (fix.lat, fix.lon, fix.source) == (40.4432, -79.9439, "device") and calls[0][0] == "powershell"
+    # location services off or not allowed: the script exits 1
+    assert bm.windows_location(run=lambda *a, **k: SimpleNamespace(returncode=1, stdout="")) is None
 
 
 # ------------------------------------------------------------------ the lookup
