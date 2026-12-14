@@ -22,6 +22,23 @@ a = Analysis(
     # the browser front end needs Pyodide's js module; it is not part of the desktop app
     excludes=["co2response.web", "tkinter", "pytest"],
 )
+# PySide6-Addons (installed for Qt's positioning: the barometric-pressure lookup's
+# location services) also puts Qt's on-screen keyboard among the input-method plugins,
+# which PyInstaller bundles with the QML and Quick libraries it needs (about 17 MB). The
+# app has no use for either: leave them out.
+_UNUSED = ("virtualkeyboard", "qt6qml", "qt6quick", "qtqml", "qtquick")
+
+
+def _used(entry) -> bool:
+    path = entry[0].lower().replace("\\", "/")
+    name = path.rsplit("/", 1)[-1]
+    # a library or plugin by name (Linux .so, Windows .dll), or anything inside one of
+    # those macOS frameworks (QtQml.framework/...)
+    return not any(u in name or (f"/{u}" in f"/{path}" and ".framework/" in path) for u in _UNUSED)
+
+
+a.binaries = [b for b in a.binaries if _used(b)]
+a.datas = [d for d in a.datas if _used(d)]
 pyz = PYZ(a.pure)
 if sys.platform == "win32":
     # Windows: ONE file, CO2-Response.exe, that needs no installation (it unpacks itself to a
@@ -33,4 +50,7 @@ else:
     if sys.platform == "darwin":
         # built once on an Apple-silicon and once on an Intel Mac, then merged into one
         # universal app (scripts/fuse_macos_app.py) and packed into a .dmg
-        app = BUNDLE(coll, name="CO2-Response.app", bundle_identifier="edu.cmu.bme.co2response", version=VERSION)
+        app = BUNDLE(coll, name="CO2-Response.app", bundle_identifier="edu.cmu.bme.co2response", version=VERSION,
+                     # asked once, for the barometric-pressure lookup (co2response/ui/location.py)
+                     info_plist={"NSLocationUsageDescription": "CO2-Response looks up the barometric pressure where the lab is, to convert CO2 % to mmHg.",
+                                 "NSLocationWhenInUseUsageDescription": "CO2-Response looks up the barometric pressure where the lab is, to convert CO2 % to mmHg."})

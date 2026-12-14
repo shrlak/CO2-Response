@@ -33,6 +33,9 @@ def spec_form_html(fields: Sequence[Field], obj: Any, prefix: str, action: str, 
         unit = f'<span class="u">{esc(f.unit)}</span>' if f.unit else ""
         if f.kind == "toggle":
             out.append(field(esc(f.label), toggle(f"{action}-bool", bool(cur), i, f.key), hint, i))
+        elif f.kind == "text":
+            box = f'<input type="text" class="wide" maxlength="120" id="{esc(i)}" value="{esc(cur or "")}" data-change="{esc(action)}-text" data-arg="{esc(f.key)}">'
+            out.append(field(esc(f.label), box, hint, i))
         elif f.kind == "choice":
             out.append(field(esc(f.label), seg(f"{action}-choice", cur, f.options, arg_prefix=f"{f.key}:"), hint))
         elif f.kind == "optional":
@@ -46,7 +49,7 @@ def spec_form_html(fields: Sequence[Field], obj: Any, prefix: str, action: str, 
 
 def install_spec_actions(action: str, fields: Sequence[Field], get: Callable[[], Any], apply: Callable[[dict], None], done: Callable[[], None]) -> None:
     """Register ``action`` (numbers), ``action-bool`` (switches), ``action-on`` (the
-    switch of an optional number) and ``action-choice``. ``apply(patch)`` saves a
+    switch of an optional number), ``action-choice`` and ``action-text``. ``apply(patch)`` saves a
     change; ``done()`` redraws."""
     by_key = {f.key: f for f in fields}
 
@@ -97,5 +100,6 @@ def install_spec_actions(action: str, fields: Sequence[Field], get: Callable[[],
             f"{action}-bool": lambda el: edit(data(el, "arg"), on=bool(el.checked)),
             f"{action}-on": lambda el: edit(data(el, "arg"), on=bool(el.checked)),
             f"{action}-choice": on_choice,
+            f"{action}-text": lambda el: edit(data(el, "arg"), text=str(el.value)),
         }
     )

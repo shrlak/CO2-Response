@@ -110,8 +110,8 @@ SPEED = Slider(
 #: under the panel's controls (both front ends)
 MEASURED_NOTE = (
     "The monitor measures its numbers from the simulated waveforms, as it would from real sensors, so they can differ a little "
-    "from the values set here. A new EtCO2 shows on the next breath; the displayed EtCO2 and RR average the last 3–4 breaths "
-    "and MV the last minute, so those take a little longer (raise Speed to get there sooner)."
+    "from the values set here. The displayed EtCO2 is each breath's own, so a new EtCO2 shows on the next breath; RR "
+    "averages the last 4 breaths and MV the last minute, so those take a little longer (raise Speed to get there sooner)."
 )
 
 #: next to Speed: whether a whole simulated test is also saved as a session

@@ -20,7 +20,20 @@ from ..storage.library import ChunkedSessionLibrary
 from ..storage.session_file import parse_session_text
 from . import dom
 from .dom import actions, byid, data, nn, proxy, run, set_html, toast
-from .platform import Storage, WakeLock, WebAudio, WebBridgeSource, WebSerialSource, find_known_port, open_port, open_websocket, port_label, port_usb_id, web_serial_supported
+from .platform import (
+    Storage,
+    WakeLock,
+    WebAudio,
+    WebBridgeSource,
+    WebSerialSource,
+    barometer_fetch,
+    find_known_port,
+    open_port,
+    open_websocket,
+    port_label,
+    port_usb_id,
+    web_serial_supported,
+)
 from .review_view import ReviewView, install_review_actions
 from .settings_view import SettingsView, install_settings_actions
 from .sim_view import install_sim_actions
@@ -305,6 +318,8 @@ async def main() -> None:
     os.environ["CO2R_HOME"] = Storage.MOUNT
     engine = MonitorEngine(audio=WebAudio(), port_lister=lambda: [], prevent_sleep=False, library_factory=ChunkedSessionLibrary)
     engine.audio_off_message = "Audible alarm NOT armed. Press Arm audio."
+    if not js.navigator.webdriver:  # the automated browser test looks nothing up
+        engine.barometer_fetch = barometer_fetch
     app = WebApp(engine, storage)
     js.window.co2r = app  # for the browser console and the smoke test
     dom.install()

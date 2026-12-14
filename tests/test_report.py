@@ -201,3 +201,43 @@ def test_header_of_a_new_recording_says_how_the_test_is_analysed(sample):
     assert json.loads(sample.meta["test"]) == {"responseSkipSec": 30, "calibrationBreaths": 4, "calibrationSec": 15, "heightCm": None, "weightKg": None, "ageYears": None}
     proc = json.loads(sample.meta["processing"])
     assert (proc["co2DelayMs"], proc["volumeBtps"], proc["rebreathingGasFactor"]) == (0, False, 1)
+
+
+# ------------------------------------------------------------------ how it was measured
+
+
+def _setup(r):
+    return dict(r.setup)
+
+
+def test_report_says_where_the_barometric_pressure_came_from(sample):
+    from co2response.storage.session_file import EventRec
+
+    assert _setup(build_report(sample))["Barometric pressure"] == "760 mmHg, not looked up (default)"
+    sample.events.insert(0, EventRec(0.06, "BAROMETER 733.1 mmHg looked up: Pittsburgh, Pennsylvania (place, 40.44, -79.99), elevation 313 m (ground), weather at 2026-12-14T10:30 UTC, Open-Meteo"))
+    assert _setup(build_report(sample))["Barometric pressure"].endswith("looked up (Pittsburgh, Pennsylvania)")
+    sample.events[0] = EventRec(0.06, "BAROMETER 735 mmHg entered by hand")
+    assert _setup(build_report(sample))["Barometric pressure"].endswith("entered by hand")
+
+
+def test_report_checks_the_co2_delay_against_the_breaths(sample, monkeypatch):
+    import co2response.storage.analysis as analysis
+
+    s = _setup(build_report(sample))
+    assert s["CO2 delay removed"] == "none (0 ms)"
+    assert s["CO2 rise after exp. start"] == "0.30 s median: delay looks right"  # the simulator's dead space
+    # a sidestream sensor 1.5 s late, with no delay set: the report says how much is left
+    monkeypatch.setattr(analysis, "co2_rise_delays", lambda s: [1.7] * 10)
+    assert _setup(build_report(sample))["CO2 rise after exp. start"] == "1.70 s median: about 1500 ms not removed"
+    monkeypatch.setattr(analysis, "co2_rise_delays", lambda s: [1.7] * 3)
+    assert _setup(build_report(sample))["CO2 rise after exp. start"].endswith("too few breaths to judge")
+    assert all(len(v) <= 44 for v in s.values())  # what the PDF's two columns fit
+
+
+def test_report_says_why_breaths_were_rejected(sample):
+    r = build_report(sample)
+    assert r.rejected == "2 partial or impossible"
+    assert "2 rejected by the noise screen (2 partial or impossible)" in dict(result_lines(r))["Breaths"]
+    sample.breaths[5].quality = "noisy"
+    sample.breaths[6].quality = "outlier"
+    assert build_report(sample).rejected == "1 noisy signal, 2 partial or impossible, 1 isolated jump"

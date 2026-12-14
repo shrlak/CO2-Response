@@ -33,7 +33,7 @@ Pick **Enter values** and type the gain and offset (for example from the sensor 
 
 You can type the volts by hand instead of capturing. To re-zero quickly between spans, use **Enter values > Zero now on room air**.
 
-The monitor shows CO2 in mmHg using P_CO2 = F_CO2/100 × (P_B − P_H2O). Set the lab's barometric pressure in **Settings > General** (Pittsburgh is usually near 735 mmHg, not 760). The water-vapor correction is `processing.waterVapor` in `settings.json`.
+The monitor shows CO2 in mmHg using P_CO2 = F_CO2/100 × (P_B − P_H2O). The app looks the lab's barometric pressure up by itself (**Settings > General**, [README](../README.md#the-barometric-pressure)); enter the lab's elevation there, or type a reading from the lab's own barometer (Pittsburgh is usually near 735 mmHg, not 760). The water-vapor correction is `processing.waterVapor` in `settings.json`.
 
 ## Flow sensor: two-point
 

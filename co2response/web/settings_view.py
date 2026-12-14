@@ -16,7 +16,7 @@ from ..calibration_draft import CalDraft
 from ..channels import CHANNEL_IDS, validate_channels
 from ..engine.link_test import overall, report_text
 from ..engine.monitor import Snapshot
-from ..forms import PROCESSING_FIELDS, TEST_FIELDS
+from ..forms import BAROMETER_FIELDS, PROCESSING_FIELDS, TEST_FIELDS
 from ..sim.controls import SITUATION_BY_ID
 from ..storage.library import STATUS_LABELS
 from ..storage.report import build_report, report_pdf
@@ -270,13 +270,27 @@ class SettingsView:
         st = s.settings
         if key_only:
             lag = s.numbers.co2_lag_sec
-            return (st.theme, st.co2_unit, json.dumps(dataclasses.asdict(st.processing)), round(lag, 2) if math.isfinite(lag) else None)
+            return (
+                st.theme,
+                st.co2_unit,
+                json.dumps(dataclasses.asdict(st.processing)),
+                json.dumps(dataclasses.asdict(st.barometer)),
+                round(lag, 2) if math.isfinite(lag) else None,
+                s.suggested_co2_delay_ms if math.isfinite(s.suggested_co2_delay_ms) else None,
+                s.barometer,
+            )
+        e = self.app.engine
+        can_look = st.barometer.auto and e.barometer_fetch is not None and not e.barometer.busy
         return (
             '<div style="max-width:760px"><h2>General</h2>'
             + field("Theme", seg("set-theme", st.theme, [("dark", "Dark"), ("light", "Light"), ("system", "Match system")]))
             + field("CO2 units", seg("set-unit", st.co2_unit, [("mmHg", "mmHg"), ("%", "%")]), "Alarm limits are always set in mmHg.")
             + '<h3 style="margin-top:18px">Lab conditions</h3>'
             + spec_form_html(PROCESSING_FIELDS, st.processing, "proc", "proc", s)
+            + f'<div class="row-actions">{btn("Use measured delay", "use-co2-delay", disabled=not math.isfinite(s.suggested_co2_delay_ms))}</div>'
+            + '<h3 style="margin-top:18px">Barometric pressure lookup</h3>'
+            + spec_form_html(BAROMETER_FIELDS, st.barometer, "baro", "baro", s)
+            + f'<div class="row-actions">{btn("Looking up…" if e.barometer.busy else "Look up now", "baro-now", disabled=not can_look)}</div>'
             + f'<p class="note" style="margin-top:18px">CO2-Response {esc(__version__)}</p>'
             + "</div>"
         )
@@ -552,6 +566,19 @@ def install_settings_actions(app: "WebApp") -> None:
     # --- general and recordings
     # the processing and test rows come from co2response.forms (shared with the desktop window)
     install_spec_actions("proc", PROCESSING_FIELDS, lambda: e.settings.processing, lambda patch: e.update_settings(processing=dataclasses.replace(e.settings.processing, **patch)), sv.bump)
+    install_spec_actions("baro", BAROMETER_FIELDS, lambda: e.settings.barometer, lambda patch: e.update_settings(barometer=dataclasses.replace(e.settings.barometer, **patch)), sv.bump)
+
+    def use_co2_delay(el):
+        ms = e.use_suggested_co2_delay()
+        toast(f"CO2 signal delay set to {ms:.0f} ms." if ms is not None else "Not enough clean breaths yet to measure the delay.")
+        sv.bump()
+
+    def baro_now(el):
+        if not e.look_up_barometer():
+            toast("Turn on Look up the barometric pressure first.")
+        sv.bump()
+
+    actions(**{"use-co2-delay": use_co2_delay, "baro-now": baro_now})
     install_spec_actions("test", TEST_FIELDS, lambda: e.settings.test, lambda patch: e.update_settings(test=dataclasses.replace(e.settings.test, **patch)), sv.bump)
 
     # --- data

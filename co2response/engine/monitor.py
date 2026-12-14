@@ -12,15 +12,13 @@ import bisect
 import collections
 import dataclasses
 import math
-import time
-from dataclasses import dataclass, field
-from datetime import datetime
+import queue
 from pathlib import Path
 from typing import Callable
 
-from .. import __version__, firmware, keep_awake
+from .. import barometer, firmware, keep_awake
 from ..alarms.audio import AlarmAudio
-from ..alarms.engine import AlarmEngine, AlarmLogEntry, AlarmRecord
+from ..alarms.engine import AlarmEngine, AlarmLogEntry
 from ..channels import (
     CHANNEL_IDS,
     DEFAULT_CHANNELS,
@@ -31,408 +29,99 @@ from ..channels import (
     single_flow,
     validate_channels,
 )
-from ..jsfmt import iso_ms, parse_iso_ms
 from ..paths import default_sessions_dir
 from ..processing.breath import Breath
-from ..processing.calibration import invert_calibration
 from ..processing.metrics import (
-    BASELINE_LABEL,
-    EMERGENCY_LABEL,
-    END_LABEL,
-    REBREATHING_LABEL,
-    CO2Response,
-    TestWindow,
-    co2_response,
-    co2_response_summary,
     marker_kind,
-    median,
     minute_ventilation,
     respiratory_rate,
-    stability,
-    test_window,
 )
 from ..processing.pipeline import Pipeline, Processed
 from ..processing.resample import MAX_GAP_S, SMOOTH_HALF, smooth_line
 from ..protocol import SeqTracker, parse_line
 from ..settings import (
     ProcessingOptions,
-    Settings,
     SettingsStore,
     sanitize_alarms,
+    sanitize_barometer,
     sanitize_processing,
     sanitize_test,
     to_dict,
 )
 from ..sim.controls import (
     SITUATION_BY_ID,
-    TEST_BASELINE_SEC,
-    TEST_REACTION_SEC,
-    TEST_RECOVERY_SEC,
     model_params,
     situation_settings,
     switch_patch,
 )
-from ..sim.core import Encoders
 from ..sources.base import ClockEvent, MarkerEvent, Source, StatusEvent
 from ..sources.bridge import BridgeSource
-from ..sources.capnostream import CapnoDecoder, CapnoMerge, CapnostreamSource, SimulatedCapnostream, mmhg_to_line_pct
+from ..sources.capnostream import CapnoMerge, mmhg_to_line_pct
 from ..sources.flow_cable import FlowCableSource, FlowMerge
 from ..sources.replay import ReplaySource
 from ..sources.serial_source import PortInfo, SerialSource, list_ports
 from ..sources.simulator import SimulatorSource
 from ..storage.library import SessionLibrary, SessionRecord
 from ..storage.recorder import SessionRecorder
-from ..storage.session_file import ParsedSession, SessionMeta, session_file_name, session_markers
+from ..storage.session_file import ParsedSession
+from .barometric import Barometric
 from .co2_trace import Co2Trace
-from .link_test import CheckResult, LinkStats, LinkTestCollector, analyze_link_test
-
-NAN = float("nan")
-MAX_TREND = 20000
-MAX_WAVE = 6000
-#: no "Capnostream not answering" alarm before its first CO2 for this long after connecting (ms)
-CAPNO_WARMUP_MS = 45_000
-TECHNICAL = ("noData", "apnea", "railCo2", "railFlow", "railPneumo", "adcError", "boardRestart", "firmware", "dropped", "checksum", "noisyBreaths", "leak", "calibration", "testTime")
-#: the alarms that turn the valve back to room air when the app switches the valve
-AUTO_STOP = {"co2Stop": "stop limit", "apnea": "apnea"}
-#: breaths compared for the inspired-against-expired volume check
-LEAK_BREATHS = 5
-#: the notice shown while the operator has turned the alarms off
-ALARMS_OFF_MESSAGE = "ALARMS OFF: nothing sounds, flashes or lights the board until they are turned back on"
-#: the question every front end asks before turning the alarms off (title, text)
-ALARMS_OFF_QUESTION = (
-    "Turn the alarms off?",
-    "No alarm will sound, flash or light the board's LED or buzzer, however high the CO2 goes,"
-    " until you turn them back on. There is no time limit, and a new alarm does not turn them"
-    " back on. Alarms are still shown on the screen and written to the recording.",
+from .common import (
+    ALARMS_OFF_MESSAGE,
+    ALARMS_OFF_QUESTION,
+    AUTO_STOP,
+    CAPNO_WARMUP_MS,
+    HEARTBEAT_MS,
+    LEAK_BREATHS,
+    MAX_TREND,
+    MAX_WAVE,
+    NAN,
+    TECHNICAL,
+    CaptureResult,
+    EngineClock,
+    LogLine,
+    Marker,
+    Numbers,
+    RecordingState,
+    Snapshot,
+    StopResult,
+    TestState,
+    TrendPoint,
+    _mss,
+    _now_ms,
+    sim_clipping,
+    simulator_encoders,
 )
-#: how often the host tells the device it is alive (firmware with a watchdog), ms
-HEARTBEAT_MS = 1000
-#: a valve command the board has not answered within this long was not heard, ms
-VALVE_ANSWER_MS = 2000
+from .hardware import Hardware, HardwareCheckJob
+from .recording import Recording
+from .test_workflow import RebreathingTest
+
+# what the front ends and tests import from here; the parts of the engine are in
+# common.py, test_workflow.py, hardware.py, recording.py and barometric.py
+__all__ = [
+    "ALARMS_OFF_MESSAGE",
+    "ALARMS_OFF_QUESTION",
+    "CaptureResult",
+    "HardwareCheckJob",
+    "LogLine",
+    "Marker",
+    "MonitorEngine",
+    "Numbers",
+    "RecordingState",
+    "Snapshot",
+    "StopResult",
+    "TestState",
+    "TrendPoint",
+    "sim_clipping",
+    "simulator_encoders",
+]
 
 
-def _now_ms() -> int:
-    return int(time.time() * 1000)
+class MonitorEngine(RebreathingTest, Hardware, Recording, Barometric):
+    """Connection, the data path, the periodic checks, the alarms and the snapshot. The
+    rebreathing test, the hardware around the board, recording and the barometric
+    pressure are in their own files, as the classes this one is made of."""
 
-
-def _mss(sec: float) -> str:
-    t = max(0, int(sec))
-    return f"{t // 60}:{t % 60:02d}"
-
-
-def _age(ms: float) -> str:
-    h = ms / 3600_000
-    return f"{h:.0f} h" if h < 48 else f"{h / 24:.0f} days"
-
-
-def simulator_encoders(digital: bool = False) -> Encoders:
-    """The simulator's "true" sensors: the bundled default calibration, inverted (for the
-    digital board that is 1:1, since its lines carry units)."""
-    d = DEFAULT_DIGITAL_CHANNELS if digital else DEFAULT_CHANNELS
-    c = d["channels"]
-    return Encoders(
-        co2=lambda pct: invert_calibration(c["co2"]["calibration"], pct),
-        flow=lambda lpm: invert_calibration(c["flow"]["calibration"], lpm),
-        pneumo=lambda pa: invert_calibration(c["pneumo"]["calibration"], pa),
-    )
-
-
-def sim_clipping(core, exp: dict) -> list[str]:
-    """The simulated sensors whose signal would pass the ADC rails at the current
-    peak flows (so the values set in the simulation panel cannot all be measured)."""
-    if "insp_flow" not in exp:  # apnea: nothing flows
-        return []
-    p = core.model.params
-    lo, hi = core._rail_low_v + 0.01, core._rail_high_v - 0.01
-    enc = core.encoders
-    out = []
-    flows = (exp["insp_flow"], -exp["exp_flow"])
-    if not p.flow_disconnected and any(not lo < enc.flow(p.flow_gain * q + p.flow_offset_lpm) < hi for q in flows):
-        out.append("flow sensor")
-    if not p.pneumo_disconnected and any(not lo < enc.pneumo(q / p.k_pneumo) < hi for q in flows):
-        out.append("pneumotach")
-    return out
-
-
-@dataclass
-class Numbers:
-    co2_live: float = NAN
-    #: the latest clean breath's own EtCO2 (no averaging over breaths)
-    etco2: float = NAN
-    rr: float = NAN
-    fico2: float = NAN
-    flow: float = NAN
-    peak_flow: float = NAN
-    pneumo_flow: float = NAN
-    pneumo_pa: float = NAN
-    vt: float = NAN
-    mv: float = NAN
-    volts: list[float] = field(default_factory=list)
-    #: why the latest breath was left out of the numbers, if it was
-    rejected: str = ""
-    #: expired volume of the latest breath, mL
-    vte: float = NAN
-    #: (inspired − expired) / inspired volume over the last few breaths, %
-    volume_mismatch_pct: float = NAN
-    #: how long after expiration begins the CO2 rises, s (median of recent breaths)
-    co2_lag_sec: float = NAN
-
-
-@dataclass
-class TrendPoint:
-    #: wall clock, s
-    t: float
-    etco2: float
-    mv: float
-    vt: float
-    rr: float
-    #: the breath's quality; only "ok" points are drawn (see processing/denoise.py)
-    quality: str = "ok"
-    #: the breath's own minute ventilation (VT x 60 / period): what the response is fitted to
-    mv_breath: float = NAN
-    #: identifies the point (for taking it out of the response fit by hand)
-    key: int = 0
-    #: the breath's number in the recording, if one was running
-    rec_n: int | None = None
-    #: taken out of the response fit by hand
-    excluded: bool = False
-
-
-@dataclass
-class Marker:
-    id: int
-    #: wall clock, ms
-    t: float
-    label: str
-
-
-@dataclass
-class TestState:
-    """Where the rebreathing test stands, from its markers (see ``test_window``)."""
-
-    __test__ = False  # not a pytest class
-
-    #: 'idle' | 'baseline' | 'rebreathing' | 'ended'
-    phase: str
-    window: TestWindow
-    #: seconds in the current phase (rebreathing: since the valve was turned)
-    elapsed_sec: float = 0.0
-    #: the rebreathing time limit, s (0 = none)
-    limit_sec: float = 0.0
-    #: baseline only: is breathing steady enough to start, and why
-    stable: bool = False
-    stable_text: str = ""
-    #: one line for the screen
-    text: str = ""
-    #: rebreathing only: 'calibrating' (the first breaths are watched, not fitted), 'settling'
-    #: (calibrated, still inside the seconds left out of the fit) or 'recording' (the
-    #: response is being recorded); '' outside rebreathing
-    stage: str = ""
-
-    # which of the three test keys make sense now
-    @property
-    def can_baseline(self) -> bool:
-        return self.phase != "rebreathing"
-
-    @property
-    def can_start(self) -> bool:
-        return self.phase != "rebreathing"
-
-    @property
-    def can_end(self) -> bool:
-        return self.phase == "rebreathing"
-
-    @property
-    def can_emergency(self) -> bool:
-        return self.phase == "rebreathing"
-
-
-@dataclass
-class LogLine:
-    t: float
-    text: str
-    level: str = "info"  # 'info' | 'alarm' | 'error'
-
-
-@dataclass
-class RecordingState:
-    active: bool
-    started_at: float
-    file_name: str
-    bytes: int
-    stored: bool
-    write_error: str | None
-    library_version: int
-    folder: str
-
-
-@dataclass
-class Snapshot:
-    now: float
-    status: str  # 'idle' | 'connecting' | 'connected' | 'error'
-    status_detail: str
-    source_kind: str | None
-    source_label: str
-    info: dict[str, str] | None
-    rate_hz: float
-    measured_rate_hz: float
-    received: int
-    dropped: int
-    drop_rate: float
-    bad_lines: int
-    numbers: Numbers
-    stale: dict[str, bool]
-    breath_stale: bool
-    alarms: list[AlarmRecord]
-    silence_ms: float
-    audio_armed: bool
-    audio_backend: str
-    recording: RecordingState
-    frozen: bool
-    trend_version: int
-    settings: Settings
-    channels: dict
-    using_file_calibration: bool
-    replay_progress: float | None
-    #: a previously used Arduino that is plugged in and can be reopened in one click
-    known_port: str | None
-    awaiting_reconnect: bool
-    i2c_scan: str | None
-    test: TestState = field(default_factory=lambda: TestState("idle", TestWindow(None, None, None)))
-    #: where the board's valve output stands: 'bag', 'air', or None if the device has none
-    valve: str | None = None
-    #: the operator turned the alarms off (``MonitorEngine.disarm_alarms``): nothing sounds,
-    #: flashes or lights the board until they are turned back on
-    alarms_off: bool = False
-    #: the board in use: 'digital' (Uno R4, SFM3300-250-D + SprintIR-R, units on the line) or
-    #: 'analog' (ADS1115, volts on the line)
-    hardware: str = "analog"
-    #: one flow sensor does everything, so there is one flow waveform, not two
-    single_flow: bool = False
-    #: the Capnostream's own numbers (etco2, fico2, rr, spo2, pr) while one is the CO2
-    #: source, from its last 5 s; None without one
-    capno: dict | None = None
-    #: when the program started (same clock as ``now``)
-    started_at: float = 0.0
-    #: a replayed recording is paused; see ``MonitorEngine.set_paused``
-    paused: bool = False
-    #: the source can be paused: only a replayed recording (never a live device or the simulator)
-    can_pause: bool = False
-    #: a replay has played the whole recording and is showing all of it
-    replay_at_end: bool = False
-    #: a replay's speed, and how far into the recording it has played (s) and how long it is
-    replay_speed: float | None = None
-    replay_pos_s: float | None = None
-    replay_len_s: float | None = None
-    #: the recording continues an earlier session file (its name), if it was resumed
-    resumed_from: str | None = None
-
-
-class EngineClock:
-    """The engine's clock, ms. Normally the computer's clock (``base``, plus an offset
-    that keeps it running on smoothly after a replay); while a recording is replayed it
-    is the recording's own time (``follow``), so the trends, the test timers and the
-    alarm delays come out as they were at any replay speed, paused, or jumped forward.
-
-    Attributes it does not have itself (``t`` of a test's fake clock) are the base clock's."""
-
-    def __init__(self, base: Callable[[], float]) -> None:
-        object.__setattr__(self, "base", base)
-        object.__setattr__(self, "offset", 0.0)
-        object.__setattr__(self, "following", None)
-
-    def __call__(self) -> float:
-        f = self.following
-        return f if f is not None else self.base() + self.offset
-
-    def follow(self, t_ms: float) -> None:
-        object.__setattr__(self, "following", t_ms)
-
-    def release(self) -> None:
-        """Back on the computer's clock, carrying on from where the followed time was."""
-        f = self.following
-        if f is not None:
-            object.__setattr__(self, "offset", max(self.offset, f - self.base()))
-            object.__setattr__(self, "following", None)
-
-    def __getattr__(self, name: str):
-        return getattr(self.base, name)
-
-    def __setattr__(self, name: str, value) -> None:
-        if name in ("base", "offset", "following"):
-            object.__setattr__(self, name, value)
-        else:
-            setattr(self.base, name, value)
-
-
-@dataclass
-class StopResult:
-    file_name: str
-    path: Path | None
-    rec: SessionRecord | None
-    error: str | None = None
-
-
-@dataclass
-class CaptureResult:
-    volts: float
-    value: float
-    n: int
-
-
-class HardwareCheckJob:
-    """A running hardware check. The engine finishes it after ``seconds``; ``cancel`` ends it early."""
-
-    def __init__(self, engine: "MonitorEngine", seconds: float) -> None:
-        self.engine = engine
-        self.seconds = seconds
-        self.collector = LinkTestCollector(engine.effective_channels)
-        self._start = (engine._seq.received, engine._seq.dropped, engine._bad_lines, engine._adc_error_count)
-        self._off = engine.on_sample(lambda p: self.collector.sample(p.t_sec, p.volts))
-        self.t0 = engine.clock()
-        self.results: list[CheckResult] | None = None
-
-    @property
-    def done(self) -> bool:
-        return self.results is not None
-
-    @property
-    def progress(self) -> float:
-        if self.done:
-            return 1.0
-        return min(1.0, (self.engine.clock() - self.t0) / (self.seconds * 1000))
-
-    def cancel(self) -> None:
-        self._finish()
-
-    def _update(self) -> None:
-        if not self.done and self.progress >= 1:
-            self._finish()
-
-    def _finish(self) -> None:
-        if self.done:
-            return
-        e = self.engine
-        self._off()
-        received, dropped, bad, adc = self._start
-        stats = LinkStats(
-            seconds=(e.clock() - self.t0) / 1000,
-            span_sec=self.collector.span_sec,
-            received=e._seq.received - received,
-            dropped=e._seq.dropped - dropped,
-            bad_lines=e._bad_lines - bad,
-            info=e._info,
-            adc_errors=e._adc_error_count - adc + (1 if e.alarms.is_active("adcError") else 0),
-            i2c_scan=e._i2c_scan,
-            adc_detail=e._adc_detail,
-            channels=self.collector.stats(),
-        )
-        self.results = analyze_link_test(stats, e.effective_channels, e.settings.processing.barometric_mm_hg)
-        e._jobs.discard(self)
-        e._add_log(f"Hardware check ({self.seconds:g} s): " + "; ".join(f"{r.label} {r.status}" for r in self.results))
-
-
-class MonitorEngine:
     def __init__(
         self,
         store: SettingsStore | None = None,
@@ -481,6 +170,14 @@ class MonitorEngine:
         self.audio_off_message = "Audible alarm NOT armed: no sound output found. Press Arm audio."
         #: called with the message when a high-priority alarm starts (the window flashes)
         self.high_alarm_listeners: list[Callable[[str], None]] = []
+        #: looking up the barometric pressure (settings.barometer). ``barometer_fetch`` is
+        #: how: set by each front end (none in tests, so nothing is looked up there).
+        #: ``device_location`` is a location a front end found by itself (browser, Qt)
+        self.barometer = barometer.Barometer()
+        self.barometer_fetch: Callable[[barometer.Request, barometer.Deliver], None] | None = None
+        self.device_location: barometer.Fix | None = None
+        self._barometer_results: queue.SimpleQueue = queue.SimpleQueue()
+        self._setting_barometer = False
 
         self._file_channels: dict | None = None
         self._known_port: PortInfo | None = None
@@ -641,6 +338,14 @@ class MonitorEngine:
         nxt.alarms = sanitize_alarms(nxt.alarms)
         nxt.processing = sanitize_processing(nxt.processing)
         nxt.test = sanitize_test(nxt.test)
+        nxt.barometer = sanitize_barometer(nxt.barometer)
+        if nxt.processing.barometric_mm_hg != prev.processing.barometric_mm_hg and not self._setting_barometer and nxt.barometer.auto and prev.barometer.auto:
+            # a pressure typed in: the operator's value is used from now on
+            nxt.barometer = dataclasses.replace(nxt.barometer, auto=False)
+            self._add_log(f"Barometric pressure set by hand to {nxt.processing.barometric_mm_hg:g} mmHg: automatic lookup off")
+        b0, b1 = prev.barometer, nxt.barometer
+        if (b1.auto, b1.place, b1.use_device_location, b1.elevation_m) != (b0.auto, b0.place, b0.use_device_location, b0.elevation_m):
+            self.barometer.soon(changed=True)
         if nxt.hardware not in ("digital", "analog"):
             nxt.hardware = prev.hardware
         was = self.effective_channels
@@ -719,94 +424,6 @@ class MonitorEngine:
             self._start_sim_test()
 
     # ---------- a whole simulated test: the simulation presses the test keys itself
-
-    def _start_sim_test(self) -> None:
-        """Baseline now; ``_run_sim_test`` turns the "valve", ends the test at the stop
-        alarm (or when the CO2 stops rising) and stops after the recovery. Everything is
-        timed on the simulated clock, so it runs faster with the simulation's speed."""
-        own = self.settings.sim.record_tests and not self.recorder.active
-        if own:
-            self.start_recording()
-        self.start_baseline()
-        self._sim_test = {"step": "baseline", "t": None, "due": None, "own_recording": own}
-
-    def _sim_patch(self, **patch) -> None:
-        """Change the running simulation as part of a whole test (it stays "not adjusted")."""
-        self.set_sim(preset=self.settings.sim.preset, **patch)
-
-    def _end_sim_test(self, why: str = "") -> None:
-        st, self._sim_test = self._sim_test, None
-        if st is None:
-            return
-        if st["own_recording"] and self.recorder.active:
-            self.stop_recording()
-        if why:
-            self._add_log(f"Simulated test stopped: {why}")
-
-    def _run_sim_test(self) -> None:
-        st = self._sim_test
-        if st is None:
-            return
-        src = self._source
-        if not isinstance(src, SimulatorSource) or self._last is None:
-            if src is None or not isinstance(src, SimulatorSource):
-                self._end_sim_test("the simulator is no longer running")
-            return
-        t = self._last.t_sec  # simulated seconds
-        if st["t"] is None:
-            st["t"] = t
-        phase = self.test_window()
-        rebreathing = phase.start is not None and phase.end is None
-        if st["step"] == "baseline":
-            if rebreathing:  # the operator pressed Start rebreathing first
-                st.update(step="rebreathing", t=t, due=None)
-                self._sim_patch(ramp=True)
-            elif t - st["t"] >= TEST_BASELINE_SEC:
-                self.start_rebreathing()
-                self._sim_patch(ramp=True)
-                st.update(step="rebreathing", t=t, due=None)
-        elif st["step"] == "rebreathing":
-            if not rebreathing:  # the operator pressed End test
-                self._sim_patch(ramp=False)
-                st.update(step="recovery", t=t)
-                return
-            p = src.core.model.params
-            done = self.alarms.is_active("co2Stop") or self.alarms.is_active("testTime") or src.core.model.target_etco2 >= p.ramp_max_mm_hg - 0.01
-            if done and st["due"] is None:
-                # the "operator" takes a moment to turn the valve back (a few breaths at the top
-                # when it is the CO2 itself that stopped rising)
-                st["due"] = t + (TEST_REACTION_SEC if self.alarms.is_active("co2Stop") else 4 * TEST_REACTION_SEC)
-            if st["due"] is not None and t >= st["due"]:
-                self.end_test()
-                self._sim_patch(ramp=False)
-                st.update(step="recovery", t=t)
-        elif st["step"] == "recovery" and t - st["t"] >= TEST_RECOVERY_SEC:
-            res = self.co2_response()
-            self._add_log("Simulated test finished: " + co2_response_summary(res, lambda v, d: f"{v:.{d}f}"))
-            self._end_sim_test()
-
-    def sim_test_text(self) -> str:
-        """Where a whole simulated test stands, for the simulation panel ("" if none runs)."""
-        st = self._sim_test
-        if st is None:
-            return ""
-        el = self._last.t_sec - st["t"] if self._last is not None and st["t"] is not None else 0.0
-        rec = " · recording" if st["own_recording"] else ""
-        if st["step"] == "baseline":
-            return f"Whole test: baseline {_mss(el)} of {_mss(TEST_BASELINE_SEC)}, then the valve is turned{rec}"
-        if st["step"] == "rebreathing":
-            return f"Whole test: rebreathing {_mss(el)}, until the stop alarm{rec}"
-        return f"Whole test: ended; recovery {_mss(el)} of {_mss(TEST_RECOVERY_SEC)}{rec}"
-
-    def sim_expected(self) -> dict[str, float] | None:
-        """What the running simulator is producing now (for comparing with the
-        monitor's numbers), or None when the simulator is not the source."""
-        if not isinstance(self._source, SimulatorSource):
-            return None
-        core = self._source.core
-        exp = core.model.expected()
-        exp["clipping"] = sim_clipping(core, exp)
-        return exp
 
     def set_channels(self, c: dict) -> None:
         """Save a new calibration (applies immediately)."""
@@ -1209,62 +826,6 @@ class MonitorEngine:
         self.trend_version += 1
         self._sync_phase()
 
-    def resume_session(self, session: ParsedSession, file_name: str) -> SessionRecord | None:
-        """Continue a saved recording: its breaths, markers and CO2 trend go back on the
-        monitor (so the trends, the response graph and the test phase carry on), and a
-        new recording starts that holds the whole earlier file followed by everything
-        from now on. The earlier file is not changed.
-
-        The new file is ``<name>_resumed.csv``. Its ``time_s`` carries on 1 s after the
-        end of the earlier part; ``wall_time_iso`` is the real time of day, and the
-        ``RECORDING_RESUMED`` event says how long the real gap was. Connect the board (or
-        the simulator) before or after: the recording waits for data either way."""
-        if self.recorder.active:
-            raise ValueError("Stop the current recording first.")
-        if isinstance(self._source, ReplaySource):
-            self._stop_source("Resuming a recording")
-        now = self.clock()
-        last = max(session.duration_s, session.events[-1].time_s if session.events else 0.0, session.breaths[-1].time_s if session.breaths else 0.0)
-        gap_s = 1.0
-        # the moment the earlier recording "started" on this engine's clock, so its times
-        # land just before now and the new rows carry on from them
-        t0 = now - (last + gap_s) * 1000
-        real_gap = (self._real_clock() - (session.started_ms + last * 1000)) / 1000
-
-        # ---- the monitor: the earlier breaths and markers
-        self.trend.clear()
-        self.markers.clear()
-        self.alarm_starts.clear()
-        for b in session.breaths:
-            q = b.quality or "ok"
-            excluded = q == "excluded"
-            self._trend_key += 1
-            n = int(b.n) if math.isfinite(b.n) else None
-            mv_b = b.mv_breath
-            rr = 60 / b.period_s if math.isfinite(b.period_s) and b.period_s > 0 else b.rr
-            self.trend.append(TrendPoint((t0 + b.time_s * 1000) / 1000, b.etco2, b.mv, b.vt, rr, "ok" if excluded else q, mv_b, self._trend_key, n, excluded))
-        del self.trend[: max(0, len(self.trend) - MAX_TREND)]
-        self.co2_trace.clear()
-        self.co2_trace.load(t0 / 1000 + session.time_s, session.co2_mmhg)
-        self.co2_trace.end_piece()
-        for ts, label in session_markers(session.events):
-            self.markers.append(Marker(self._marker_id, t0 + ts * 1000, label))
-            self._marker_id += 1
-        self._sync_phase()
-        self.trend_version += 1
-
-        # ---- the recording
-        rec = self.recorder.resume(session, file_name, t0, __version__)
-        self.resumed_from = file_name
-        if session.channels and session.channels != self.effective_channels:
-            self.recorder.event(now, "CALIBRATION_CHANGED (the resumed part uses the calibration in use now, not the one in this file's header)")
-        src = self._source
-        self.recorder.event(now, f"RECORDING_RESUMED from={file_name} gap_s={real_gap:.0f} source={src.label if src else 'none'}")
-        where = "" if rec else f" (in memory: cannot write to {self.library.folder})"
-        self._add_log(f"Resumed {file_name} into {self.recorder.file_name}{where}: {len(session.breaths)} breaths and {len(self.markers)} markers back on the monitor")
-        self.library_changed()
-        return rec
-
     # ---------- data path ----------
 
     def poll(self) -> None:
@@ -1584,7 +1145,10 @@ class MonitorEngine:
         for job in list(self._jobs):
             job._update()
         self._run_timers()
+        self._barometer_tick()
         self.recorder.poll(now)
+
+    # ---------- barometric pressure
 
     def call_later(self, ms: float, fn: Callable[[], None]) -> None:
         self._timers.append((self.clock() + ms, fn))
@@ -1670,577 +1234,21 @@ class MonitorEngine:
     def set_frozen(self, on: bool) -> None:
         self.frozen = on
 
-    def add_marker(self, label: str | None = None) -> Marker:
-        mid = self._marker_id
-        self._marker_id += 1
-        m = Marker(mid, self.clock(), (label or "").strip() or f"Event {mid}")
-        self.markers.append(m)
-        if len(self.markers) > 2000:
-            del self.markers[:500]
-        self.trend_version += 1
-        self.recorder.event(m.t, f"MARK {m.label}")
-        self._add_log(f"Marker: {m.label}")
-        self._sync_phase()
-        if marker_kind(m.label) != "start" and self.alarms.is_active("testTime"):
-            self.alarms.set_condition("testTime", False, m.t, "medium", "")
-        return m
-
     # ---------- the rebreathing test
-
-    def test_window(self) -> TestWindow:
-        """The latest test's baseline, rebreathing and end times (wall seconds)."""
-        return test_window((m.t / 1000, m.label) for m in self.markers)
-
-    def rebreathing_start(self) -> float | None:
-        """Wall-clock seconds of the marker that started the latest rebreathing
-        (e.g. "Rebreathing", "CO2 rebreathing started"), or None if there is none."""
-        return self.test_window().start
-
-    def _sync_phase(self) -> None:
-        """Tell the pipeline whether the bag gas is in the pneumotach right now."""
-        w = self.test_window()
-        self.pipeline.rebreathing = w.start is not None and w.end is None
-
-    def time_scale(self) -> float:
-        """Seconds of the subject's time per second on the wall clock: 1 for a live
-        device; the speed of a simulation or a replay running faster than real time.
-        The test's own times (the baseline minute, the seconds left out of the fit,
-        the rebreathing timer and its limit) are in the subject's time."""
-        src = self._source
-        if isinstance(src, SimulatorSource):
-            return src.run_speed
-        return 1.0  # a replay runs the engine on the recording's own time
-
-    def test_state(self, now: float | None = None) -> TestState:
-        now = self.clock() if now is None else now
-        w = self.test_window()
-        t = now / 1000
-        k = self.time_scale()
-        limit = self.settings.alarms.rebreathing_max_sec
-        rec = "" if self.recorder.active else " · NOT RECORDING"
-        if w.start is None:
-            if w.baseline is None:
-                return TestState("idle", w, text="No test running. Press Start baseline once the subject is on the mouthpiece.")
-            recent = [(q.etco2, q.mv_breath) for q in self.trend if q.t >= max(w.baseline, t - 60 / k) and q.quality == "ok" and not q.excluded]
-            ok, why = stability(recent)
-            el = (t - w.baseline) * k
-            text = f"BASELINE {_mss(el)} · {'steady' if ok else 'settling'} ({why} in the last minute){rec}"
-            return TestState("baseline", w, el, 0.0, ok, why, text)
-        if w.end is None:
-            el = (t - w.start) * k
-            lim = f" of {_mss(limit)}" if limit > 0 else ""
-            valve = ""
-            if self.valve_available() and self.settings.alarms.auto_valve:
-                valve = " · valve to the bag" if self._valve else " · VALVE ON ROOM AIR"
-            stage, stage_text = self._rebreathing_stage(el, now)
-            return TestState("rebreathing", w, el, limit, text=f"REBREATHING {_mss(el)}{lim}{stage_text}{valve}{rec}", stage=stage)
-        el = (w.end - w.start) * k
-        return TestState("ended", w, el, limit, text=f"TEST ENDED after {_mss(el)} of rebreathing")
-
-    def _rebreathing_stage(self, el: float, now: float) -> tuple[str, str]:
-        """Which part of the start of rebreathing this is: the calibration (the first
-        breaths and seconds, watched and not fitted), the rest of the seconds left out of
-        the fit, or the response being recorded. Returns (stage, text for the status line)."""
-        te = self.settings.test
-        res = self.co2_response()
-        calibrating = (te.calibration_breaths > 0 or te.calibration_sec > 0) and (res.calibration_end is None or now / 1000 <= res.calibration_end)
-        if calibrating:
-            done = len(res.calibration)
-            if te.calibration_breaths > 0 and res.calibration_end is None:
-                return "calibrating", f" · CALIBRATING: breath {min(done + 1, te.calibration_breaths)} of {te.calibration_breaths}"
-            left = max(0.0, (res.calibration_end - now / 1000) * self.time_scale())
-            return "calibrating", f" · CALIBRATING: {left:.0f} s left"
-        if el < te.response_skip_sec:
-            return "settling", f" · settling: the fit starts at {_mss(te.response_skip_sec)}"
-        return "recording", " · RECORDING RESPONSE"
-
-    def start_baseline(self) -> Marker:
-        """Baseline key: breaths from now until rebreathing starts are the baseline."""
-        return self.add_marker(BASELINE_LABEL)
-
-    def start_rebreathing(self) -> Marker:
-        """Rebreathing key: press it as the valve is turned to the bag (with the valve
-        switched from the app, this turns it)."""
-        if self.settings.alarms.auto_valve:
-            self._set_valve(True)
-        return self.add_marker(REBREATHING_LABEL)
-
-    def end_test(self) -> Marker:
-        """End key: press it as the valve is turned back to room air (with the valve
-        switched from the app, this turns it)."""
-        if self.settings.alarms.auto_valve:
-            self._set_valve(False)
-        return self.add_marker(END_LABEL)
-
-    def emergency_stop(self) -> Marker | None:
-        """Emergency stop key: the valve output goes to room air at once (whether or not
-        the app normally switches it) and the test is ended. Without a valve output it
-        ends the test in the record; the operator turns the valve."""
-        now = self.clock()
-        sent = self._set_valve(False, "emergency stop")
-        self._add_log("EMERGENCY STOP" + (": valve to room air" if sent else ": turn the valve to room air"), "alarm")
-        self.recorder.event(now, "EMERGENCY_STOP")
-        return self.add_marker(EMERGENCY_LABEL) if self._rebreathing() else None
 
     # ---------- a Capnostream 35 as the CO2 source
 
-    def _start_capno(self, src: Source) -> None:
-        """Open the Capnostream (or a simulated one) and start merging its CO2 in."""
-        c = self.settings.capno
-        p = self.settings.processing
-        if isinstance(src, SimulatorSource):
-            capno: Source = SimulatedCapnostream(src.core, c.delay_ms / 1000)
-            core = src.core
-            clock = lambda: core.device_s  # noqa: E731  (the simulated device's clock)
-        elif not c.port or c.port == "sim":
-            self._add_log("Capnostream: choose its port (a simulated one works only with the simulator)", "error")
-            capno, clock = None, time.monotonic
-        else:
-            capno, clock = CapnostreamSource(c.port, c.baud), time.monotonic
-        self._merge = CapnoMerge(CapnoDecoder(c.fields, c.units, p.barometric_mm_hg), clock, mmhg_to_line_pct(p.barometric_mm_hg, p.water_vapor))
-        if capno is None:
-            return
-        try:
-            capno.start()
-        except Exception as e:  # noqa: BLE001
-            self._add_log(str(e) or "Could not open the Capnostream", "error")
-            return
-        self._capno_src = capno
-        self._add_log(f"CO2 from {capno.label}: its CO2 delay {c.delay_ms:g} ms is applied to the flow")
-        self.recorder.event(self.clock(), f"CO2_SOURCE {capno.label}")
-
-    def _restart_capno(self) -> None:
-        """Changed Capnostream settings, in effect at once on the open connection:
-        its link is reopened (or closed) and the flow's CO2 delay follows."""
-        src = self._source
-        if src is None or src.kind not in ("serial", "bridge"):
-            return
-        self._stop_capno()
-        self._capno_on = self.settings.capno.enabled
-        if self._capno_on:
-            self._start_capno(src)
-        else:
-            self._add_log("Capnostream off: CO2 from the board")
-            self.recorder.event(self.clock(), "CO2_SOURCE board")
-        self.pipeline.set_options(self._processing_options())
-
-    def _stop_capno(self) -> None:
-        capno, self._capno_src, self._merge = self._capno_src, None, None
-        self._capno_on = False
-        if capno is not None:
-            try:
-                capno.stop()
-            except Exception:  # noqa: BLE001
-                pass
-
-    def _merged(self, items: list) -> list:
-        """The board's items with the Capnostream's CO2 in its data lines."""
-        m = self._merge
-        capno = self._capno_src
-        if capno is not None:
-            for item in capno.poll():
-                if isinstance(item, str):
-                    m.capno_line(item)
-                elif isinstance(item, StatusEvent):
-                    self._add_log(item.detail or "Capnostream disconnected", "error")
-                    self._capno_src = None  # its CO2 now reads "not answering"
-                    try:
-                        capno.stop()
-                    except Exception:  # noqa: BLE001
-                        pass
-                    break
-        out = m.board_items(items)
-        if not m.board_ok and not getattr(m, "_warned", False):
-            m._warned = True  # type: ignore[attr-defined]
-            self._add_log("Capnostream: this board sends volts, not units; the Capnostream's CO2 is used with the Uno R4 board only", "error")
-        return out
-
     # ---------- the flow sensor through Sensirion's evaluation cable
-
-    def _start_flow_cable(self) -> None:
-        """Open the evaluation cable and start putting its flow into the board's lines."""
-        c = self.settings.flow_cable
-        if not c.port:
-            self._add_log("Flow cable: choose its port (Settings > Connection)", "error")
-            return
-        src = FlowCableSource(c.port)
-        try:
-            src.start()
-        except Exception as e:  # noqa: BLE001
-            self._add_log(str(e) or "Could not open the flow cable", "error")
-            return
-        self._flow_src = src
-        self._flow_merge = FlowMerge(time.monotonic, c.sign)
-        self._add_log(f"Flow from {src.label}")
-        self.recorder.event(self.clock(), f"FLOW_SOURCE {src.label}")
-
-    def _stop_flow_cable(self) -> None:
-        src, self._flow_src, self._flow_merge = self._flow_src, None, None
-        if src is not None:
-            try:
-                src.stop()
-            except Exception:  # noqa: BLE001
-                pass
-
-    def _flow_merged(self, items: list) -> list:
-        """The board's items with the cable's flow in its data lines."""
-        m = self._flow_merge
-        assert m is not None
-        src = self._flow_src
-        if src is not None:
-            had = m.info
-            for ev in m.cable_items(src.poll()):
-                self._add_log(ev.detail or "Flow cable disconnected", "error")
-                self._flow_src = None  # its flow now reads "not answering"
-                try:
-                    src.stop()
-                except Exception:  # noqa: BLE001
-                    pass
-            if m.info is not None and had is None:
-                i = m.info
-                ps = "" if i.pressure == "none" else f"; airway pressure ({i.pressure}) recorded as v2, cmH2O"
-                self._add_log(f"Flow cable: {i.sensor}, serial {i.serial} ({i.mode}){ps}")
-                self.recorder.event(self.clock(), self._flow_sensor_event(i))
-        return m.board_items(items)
-
-    @staticmethod
-    def _flow_sensor_event(i) -> str:
-        return f"FLOW_SENSOR {i.sensor} SN={i.serial} PRESSURE={i.pressure}{'' if i.pressure == 'none' else ' v2=cmH2O'}"
-
-    @property
-    def flow_cable(self) -> FlowMerge | None:
-        """The flow cable link while one is in use."""
-        return self._flow_merge
-
-    @property
-    def capnostream(self) -> CapnoMerge | None:
-        """The Capnostream link while one is in use."""
-        return self._merge
 
     # ---------- the board's button, reed switch, alarm LED and buzzer (the Uno R4 board)
 
-    def _on_button(self, now: float) -> None:
-        """The stop / marker button on the board. During rebreathing it stops the test
-        (the valve goes back to room air where the board can move it); at any other
-        time it places an event marker, like the Mark event key."""
-        self.recorder.event(now, "BUTTON")
-        if self._rebreathing():
-            self._add_log("Stop button pressed on the board", "alarm")
-            self.emergency_stop()
-        else:
-            self._add_log("Marker button pressed on the board")
-            self.add_marker()
-
-    def _on_reed(self, at_bag: bool, now: float) -> None:
-        """The reed switch on the valve handle: the operator turned the valve by hand.
-        To the bag starts the rebreathing phase; back to room air ends the test."""
-        self._valve = at_bag
-        self.recorder.event(now, f"VALVE {'BAG' if at_bag else 'AIR'} (reed switch)")
-        self._add_log(f"Valve handle turned to {'the bag' if at_bag else 'room air'}")
-        if at_bag and not self._rebreathing():
-            self.add_marker(REBREATHING_LABEL)
-        elif not at_bag and self._rebreathing():
-            self.add_marker(END_LABEL)
-
-    def _drive_alarm_output(self, now: float) -> None:
-        """Tell the board's alarm LED and buzzer what the monitor is alarming about:
-        2 = a high-priority alarm (stop limit, apnea), 1 = a medium one (the warning
-        limit, a technical fault), 0 = nothing. Silenced alarms keep the LED on (1)
-        but stop the buzzer; with the alarms turned off, both stay off (0). Sent on a
-        change, and repeated every 5 s so a board that missed one still follows."""
-        src = self._source
-        if src is None or not (self._info or {}).get("ALARM"):
-            return
-        pri = self.alarms.active_priority()
-        level = 2 if pri == "high" else 1 if pri == "medium" else 0
-        if level == 2 and self.alarms.is_silenced(now):
-            level = 1
-        if self.alarms.is_disarmed():
-            level = 0
-        if level != self._alarm_out or now - self._alarm_out_at >= 5000:
-            self._alarm_out, self._alarm_out_at = level, now
-            src.send(f"ALARM {level}")
-
     # ---------- the board's valve output
-
-    def valve_available(self) -> bool:
-        return self._source is not None and bool((self._info or {}).get("VALVE"))
-
-    def _rebreathing(self) -> bool:
-        w = self.test_window()
-        return w.start is not None and w.end is None
-
-    def _valve_reported(self, to_bag: bool, now: float) -> None:
-        """The board says where its valve output is: its answer to a command, or a move
-        of its own (its watchdog returns the valve to room air). An answer to a command
-        that newer commands have already overtaken says nothing about where the valve
-        will end up, so it is not believed; the answer to the newest command is."""
-        while self._valve_asked and now - self._valve_asked[0] > VALVE_ANSWER_MS:
-            self._valve_asked.popleft()  # that answer was lost
-        if self._valve_asked:
-            self._valve_asked.popleft()
-        if self._valve_asked or to_bag == self._valve:
-            return
-        self._valve = to_bag
-        self.recorder.event(now, f"VALVE {'BAG' if to_bag else 'AIR'} (reported by the device)")
-
-    def _set_valve(self, to_bag: bool, why: str = "") -> bool:
-        """Command the valve output. Returns False when the device has none."""
-        src = self._source
-        if src is None or not self.valve_available():
-            return False
-        src.send(f"VALVE {1 if to_bag else 0}")
-        now = self.clock()
-        while self._valve_asked and now - self._valve_asked[0] > VALVE_ANSWER_MS:
-            self._valve_asked.popleft()
-        self._valve_asked.append(now)
-        changed = self._valve != to_bag
-        self._valve = to_bag
-        if changed or why:
-            text = f"VALVE {'BAG' if to_bag else 'AIR'}" + (f" ({why})" if why else "")
-            self._add_log(f"Valve to {'the bag' if to_bag else 'room air'}" + (f": {why}" if why else ""))
-            self.recorder.event(self.clock(), text)
-        if isinstance(src, SimulatorSource) and self.settings.sim.ramp != to_bag:
-            self._sim_patch(ramp=to_bag)  # in the simulation the valve decides whether CO2 rises
-        return True
-
-    def co2_response(self, t0: float = float("-inf")) -> CO2Response:
-        """Each breath's own MV vs its EtCO2, over accepted breaths from wall second
-        ``t0``: baseline breaths before the rebreathing marker, the line fitted to the
-        rebreathing breaths (after the first seconds, before the end of the test, and
-        not taken out by hand)."""
-        by_key = {q.key: q for q in self.trend if q.t >= t0 and q.quality == "ok"}
-        pts = ((q.t, q.etco2, q.mv_breath, q.key) for q in by_key.values())
-        # the trend is on the wall clock: at 10x speed, 30 s of the subject's time is 3 s of it
-        te = self.settings.test
-        k = self.time_scale()
-        res = co2_response(pts, self.test_window(), te.response_skip_sec / k, lambda key: by_key[key].excluded, te.calibration_breaths, te.calibration_sec / k)
-        if res.skip_sec:
-            res.skip_sec = te.response_skip_sec  # reported in the subject's seconds
-        return res
-
-    def set_breath_excluded(self, key: int, on: bool = True) -> bool:
-        """Take a breath out of the response fit by hand (or put it back). The breath
-        stays in the recording, with a BREATH_EXCLUDED / BREATH_INCLUDED event."""
-        tp = next((q for q in reversed(self.trend) if q.key == key), None)
-        if tp is None or tp.excluded == on:
-            return False
-        tp.excluded = on
-        self.trend_version += 1
-        what = "excluded from" if on else "put back into"
-        self._add_log(f"Breath at {iso_ms(tp.t * 1000)} (EtCO2 {tp.etco2:.1f} mmHg) {what} the response fit by hand")
-        if tp.rec_n is not None:
-            self.recorder.event(self.clock(), f"BREATH_EXCLUDED {tp.rec_n} manual" if on else f"BREATH_INCLUDED {tp.rec_n}")
-        return True
-
-    def toggle_breath(self, key: int) -> bool:
-        tp = next((q for q in reversed(self.trend) if q.key == key), None)
-        return tp is not None and self.set_breath_excluded(key, not tp.excluded)
 
     # ---------- clearing the MV-vs-EtCO2 graph (a swipe across it)
 
-    def response_from(self, t0: float = float("-inf")) -> float:
-        """Where the MV-vs-EtCO2 graph starts (wall s): ``t0`` (the trend window), or
-        later if the graph was cleared."""
-        return t0 if self.response_cleared_s is None else max(t0, self.response_cleared_s)
-
-    def clear_response_graph(self) -> bool:
-        """Empty the MV-vs-EtCO2 graph: it shows the breaths from now on, and the line is
-        fitted to those. Only the graph changes: the breaths stay in the trend, the
-        recording, the review and the report, and ``restore_response_graph`` brings them
-        back."""
-        self.response_cleared_s = self.clock() / 1000
-        self.trend_version += 1
-        self._add_log("Response graph cleared: it shows the breaths from now on (swipe right to bring the earlier ones back)")
-        return True
-
-    def restore_response_graph(self) -> bool:
-        """Undo ``clear_response_graph``: the graph shows the whole trend window again."""
-        if self.response_cleared_s is None:
-            return False
-        self.response_cleared_s = None
-        self.trend_version += 1
-        self._add_log("Response graph brought back: it shows the whole trend window again")
-        return True
-
-    def swipe_response(self, direction: str) -> str:
-        """A swipe across the MV-vs-EtCO2 graph: "left" clears it, "right" brings it
-        back. Returns what to tell the operator ("" when nothing changed)."""
-        if direction == "left":
-            self.clear_response_graph()
-            return "Response graph cleared. Swipe right to bring the earlier breaths back."
-        if direction == "right" and self.restore_response_graph():
-            return "Response graph brought back."
-        return ""
-
-    def volume_mismatch_pct(self) -> float:
-        """(inspired − expired) / inspired volume over the last few clean breaths, %."""
-        last = [b for b in self.good[-LEAK_BREATHS:] if math.isfinite(b.vt_ml) and math.isfinite(b.vte_ml)]
-        vi = sum(b.vt_ml for b in last)
-        if len(last) < LEAK_BREATHS or vi <= 0:
-            return NAN
-        return (vi - sum(b.vte_ml for b in last)) / vi * 100
-
-    def co2_lag_sec(self) -> float:
-        """How long after expiration begins the CO2 rises, s: the median of the last
-        10 clean breaths. Beyond the 0.1-0.3 s of dead-space washout, it is the CO2
-        sensor's delay that the CO2 delay setting should cancel."""
-        return median([b.co2_lag_sec for b in self.good[-10:]])
-
-    def stale_calibrations(self, now: float | None = None) -> list[str]:
-        """Channels whose calibration was never done, or is older than the limit."""
-        limit_h = self.settings.alarms.calibration_max_age_h
-        if limit_h <= 0:
-            return []
-        now = self.clock() if now is None else now
-        out = []
-        for cid in CHANNEL_IDS:
-            ch = self.effective_channels["channels"][cid]
-            at = parse_iso_ms(ch.get("calibratedAt") or "")
-            name = ch.get("label") or cid
-            if not math.isfinite(at):
-                out.append(f"{name} never calibrated (default values)")
-            elif now - at > limit_h * 3600_000:
-                out.append(f"{name} calibrated {_age(now - at)} ago")
-        return out
-
-    def _has_watchdog(self) -> bool:
-        return bool((self._info or {}).get("WD"))
-
-    def rename_marker(self, mid: int, label: str) -> None:
-        m = next((x for x in self.markers if x.id == mid), None)
-        if m is None or label.strip() == m.label:
-            return
-        m.label = label.strip() or m.label
-        self.trend_version += 1
-        self.recorder.event(self.clock(), f"MARK_RENAMED {mid} {m.label}")
-        self._sync_phase()
-
-    def start_recording(self) -> SessionRecord | None:
-        src = self._source
-        rec = self.recorder.start(
-            SessionMeta(
-                study_code=self.settings.study_code,
-                started_ms=0,
-                app_version=__version__,
-                source=src.label if src else "none",
-                firmware=(self._info or {}).get("FW", "unknown"),
-                rate_hz=self._rate(),
-                channels=self.effective_channels,
-                processing=self._processing_options(),
-                alarm_settings=self.settings.alarms,
-                test=self.settings.test,
-            )
-        )
-        where = "" if rec else f" (in memory: cannot write to {self.library.folder})"
-        self._add_log(f"Recording {self.recorder.file_name}{where}")
-        now = self.clock()
-        self.recorder.event(now, f"RECORDING_STARTED source={src.label if src else 'none'}")
-        for r in self.alarms.list():
-            if r.state == "active" and r.priority != "advisory":
-                self.recorder.event(now, f"ALARM_ACTIVE_AT_START {r.id} {r.priority} {r.message}")
-        if src is not None and src.kind in ("serial", "bridge"):
-            for text in self.stale_calibrations(now):
-                self.recorder.event(now, f"CALIBRATION_STALE {text}")
-        fm = self._flow_merge
-        if fm is not None and fm.info is not None:
-            # where the flow (and the airway pressure in v2) of this recording come from
-            self.recorder.event(now, self._flow_sensor_event(fm.info))
-        self.library_changed()
-        return rec
-
-    def stop_recording(self) -> StopResult:
-        """Stop and finish the session file. It is already on disk in the sessions folder."""
-        file_name = self.recorder.file_name
-        self.recorder.event(self.clock(), "RECORDING_STOPPED")
-        rec, memory_text = self.recorder.stop()
-        self._add_log("Recording stopped")
-        self.library_changed()
-        if memory_text is None:
-            return StopResult(file_name, self.library.path(rec) if rec else None, rec)
-        # the sessions folder failed: save the whole file somewhere else
-        for folder in (Path.home(), Path.cwd()):
-            try:
-                path = folder / file_name
-                path.write_text(memory_text, encoding="utf-8", newline="")
-                self._add_log(f"Session file saved to {path} (sessions folder not writable)", "error")
-                return StopResult(file_name, path, rec, self.recorder.write_error)
-            except OSError:
-                continue
-        self._add_log(f"Could not save {file_name}", "error")
-        return StopResult(file_name, None, rec, self.recorder.write_error or "could not write the file")
-
-    def shutdown(self) -> StopResult | None:
-        """Close cleanly: finish any recording and release the device."""
-        result = self.stop_recording() if self.recorder.active else None
-        self._awaiting_reconnect = False
-        self._stop_source("App closed")
-        return result
-
     # ---------- hardware check and calibration helpers ----------
 
-    def run_hardware_check(self, seconds: float) -> HardwareCheckJob:
-        if self._status != "connected":
-            raise RuntimeError("Connect the Arduino (or the simulator) first.")
-        job = HardwareCheckJob(self, seconds)
-        self._jobs.add(job)
-        return job
-
-    def on_sample(self, fn: Callable[[Processed], None]) -> Callable[[], None]:
-        """Call ``fn`` with every processed sample. Returns a function that unsubscribes."""
-        self._sample_listeners.append(fn)
-
-        def off() -> None:
-            if fn in self._sample_listeners:
-                self._sample_listeners.remove(fn)
-
-        return off
-
-    def capture_average(self, cid: str, seconds: float, done: Callable[[CaptureResult | None, str | None], None]) -> None:
-        """Average one channel's raw volts and calibrated value over ``seconds``; then
-        ``done(result, None)``, or ``done(None, message)`` if nothing arrived."""
-        index = int(self.effective_channels["channels"][cid]["index"])
-        acc = [0.0, 0, 0.0, 0]
-
-        def on(p: Processed) -> None:
-            v = p.clean[index] if index < len(p.clean) else NAN
-            if math.isfinite(v):
-                acc[0] += v
-                acc[1] += 1
-            y = p.co2_pct if cid == "co2" else p.flow_lpm if cid == "flow" else p.pneumo_pa
-            if math.isfinite(y):
-                acc[2] += y
-                acc[3] += 1
-
-        off = self.on_sample(on)
-
-        def finish() -> None:
-            off()
-            if not acc[1]:
-                done(None, "No data arrived. Connect the device (or the simulator) first.")
-            else:
-                done(CaptureResult(acc[0] / acc[1], acc[2] / acc[3] if acc[3] else NAN, acc[1]), None)
-
-        self.call_later(seconds * 1000, finish)
-
     # ---------- exports of the live session ----------
-
-    def trend_csv(self) -> str:
-        def f(v: float, d: int) -> str:
-            return f"{v:.{d}f}" if math.isfinite(v) else ""
-
-        rows = ["wall_time_iso,etco2_mmHg,rr_bpm,vt_ml,mv_lpm,mv_breath_lpm,quality"]
-        rows += [
-            ",".join((iso_ms(p.t * 1000), f(p.etco2, 1), f(p.rr, 1), f(p.vt, 0), f(p.mv, 2), f(p.mv_breath, 2), "excluded" if p.excluded and p.quality == "ok" else p.quality))
-            for p in self.trend
-        ]
-        return "\n".join(rows) + "\n"
-
-    def log_text(self) -> str:
-        return "".join(f"{iso_ms(line.t)}\t{line.level}\t{line.text}\n" for line in self.log)
-
-    def next_file_name(self) -> str:
-        return session_file_name(self.settings.study_code, datetime.now())
 
     # ---------- misc ----------
 
@@ -2335,6 +1343,8 @@ class MonitorEngine:
             replay_len_s=src.length_s if isinstance(src, ReplaySource) else None,
             replay_at_end=src.at_end if isinstance(src, ReplaySource) else False,
             resumed_from=self.resumed_from if rec.active else None,
+            barometer=self.barometer_status(),
+            suggested_co2_delay_ms=self.suggested_co2_delay_ms(),
         )
 
     def settings_json(self) -> dict:

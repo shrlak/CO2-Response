@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..jsfmt import iso_ms
-from ..processing.metrics import CO2Response, TestWindow, co2_response, display_curve, marker_kind, normalized_slopes, response_labels, test_window
+from ..processing.metrics import CO2Response, TestWindow, co2_response, display_curve, marker_kind, median, normalized_slopes, response_labels, suggest_co2_delay_ms, test_window
 from ..processing.resample import MAX_GAP_S, line_runs, per_second, smooth_line
 from .pdf import LETTER, Pdf, text_width
 from .session_file import ParsedSession, SessionSummary, session_markers, summarize
@@ -110,6 +110,8 @@ class Report:
     normalized: dict
     #: (label, value) lines about how the session was measured
     setup: list[tuple[str, str]] = field(default_factory=list)
+    #: the rejected breaths by reason (``rejected_text``)
+    rejected: str = ""
     app_version: str = ""
     generated_ms: float = 0.0
     #: every second from the first clean breath to the last: the report's table
@@ -147,10 +149,9 @@ def build_report(s: ParsedSession, file_name: str = "", skip_sec: float | None =
         ("Source", s.meta.get("source", "unknown")),
         ("Firmware", s.meta.get("firmware", "unknown")),
         ("Sample rate", f"{s.meta.get('rate_hz', '?')} Hz"),
-        ("Barometric pressure", f"{proc.get('barometricMmHg', '?')} mmHg"),
+        ("Barometric pressure", barometer_text(s, proc.get("barometricMmHg"))),
     ]
-    if proc.get("co2DelayMs"):
-        setup.append(("CO2 delay removed", f"{proc['co2DelayMs']:g} ms"))
+    setup += co2_delay_rows(s, proc.get("co2DelayMs"))
     if proc.get("volumeBtps"):
         setup.append(("Volumes", f"BTPS (room at {proc.get('ambientTempC', '?')} °C)"))
     if proc.get("rebreathingGasFactor", 1) != 1:
@@ -175,10 +176,63 @@ def build_report(s: ParsedSession, file_name: str = "", skip_sec: float | None =
         subject=subject,
         normalized=normalized_slopes(res.slope, subject.get("heightCm"), subject.get("weightKg")),
         setup=setup,
+        rejected=rejected_text(s),
         app_version=app_version,
         generated_ms=generated_ms,
         seconds=second_rows(rows, breath_phases(s, res)),
     )
+
+
+def barometer_text(s: ParsedSession, pb) -> str:
+    """The pressure and where it came from (the recording's BAROMETER event), e.g.
+    "733.1 mmHg, looked up (Pittsburgh, Pennsylvania)" or "735 mmHg, entered by hand"."""
+    value = f"{pb:g} mmHg" if isinstance(pb, (int, float)) else "? mmHg"
+    ev = next((e.text for e in s.events if e.text.startswith("BAROMETER ")), "")
+    if " looked up: " in ev:
+        place = ev.split(" looked up: ", 1)[1].split(" (", 1)[0]
+        return f"{value}, looked up ({place})"
+    if "entered by hand" in ev:
+        return f"{value}, entered by hand"
+    if "not looked up" in ev:
+        return f"{value}, not looked up (default)"
+    return value  # a recording from before the lookup: nothing says where it came from
+
+
+def co2_delay_rows(s: ParsedSession, removed_ms) -> list[tuple[str, str]]:
+    """The CO2 delay removed while recording, and what the breaths say about it: how long
+    after expiration began the CO2 rose (median of the clean breaths) and, if that is
+    well beyond dead-space washout, how much delay was not removed. A wrong delay pairs
+    each breath's EtCO2 with the wrong flow, which shifts the response line."""
+    removed = float(removed_ms) if isinstance(removed_ms, (int, float)) else 0.0
+    rows = [("CO2 delay removed", f"{removed:g} ms" if removed else "none (0 ms)")]
+    from .analysis import co2_rise_delays  # analysis imports this module
+
+    lags = co2_rise_delays(s)
+    rise = median(lags)
+    if not math.isfinite(rise):
+        return rows
+    best = suggest_co2_delay_ms(lags, removed)
+    off = best - removed if math.isfinite(best) else NAN
+    if not math.isfinite(off):
+        verdict = "too few breaths to judge"
+    elif abs(off) <= 150:
+        verdict = "delay looks right"
+    else:
+        verdict = f"about {abs(off):.0f} ms {'not removed' if off > 0 else 'too much'}"
+    rows.append(("CO2 rise after exp. start", f"{rise:.2f} s median: {verdict}"))
+    return rows
+
+
+def rejected_text(s: ParsedSession) -> str:
+    """What the noise screen left out, by reason, e.g. "2 noisy signal, 1 partial or
+    impossible"; "" if nothing."""
+    names = {"noisy": "noisy signal", "artifact": "partial or impossible", "outlier": "isolated jump"}
+    counts: dict[str, int] = {}
+    for b in s.breaths:
+        q = b.quality or "ok"
+        if q in names:
+            counts[q] = counts.get(q, 0) + 1
+    return ", ".join(f"{counts[q]} {names[q]}" for q in names if q in counts)
 
 
 #: breath_phases' names, shortened for the table of seconds
@@ -247,7 +301,8 @@ def result_lines(r: Report) -> list[tuple[str, str]]:
         per_m2 = f"; {n['per_m2']:.3f} L/min/mmHg per m2 (BSA {n['bsa_m2']:.2f} m2)" if math.isfinite(n["per_m2"]) else ""
         out.append(("Normalized slope", f"{n['per_kg_ml']:.1f} mL/min/mmHg per kg{per_m2}"))
     sm = r.summary
-    left = [f"{sm.rejected} rejected by the noise screen"]
+    why_rejected = f" ({r.rejected})" if r.rejected else ""
+    left = [f"{sm.rejected} rejected by the noise screen{why_rejected}"]
     if res.skipped:
         why = []
         inside = [p for p in res.calibration if w.start is not None and p.t < w.start + res.skip_sec]

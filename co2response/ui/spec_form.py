@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from typing import Any, Callable, Sequence
 
-from PySide6.QtWidgets import QCheckBox, QLabel
+from PySide6.QtWidgets import QCheckBox, QLabel, QLineEdit
 
 from ..forms import Field, patch_for
 from .widgets import Form, NumberEdit, Seg, toggle
@@ -36,6 +36,12 @@ class SpecForm(Form):
         hint = f.hint_for(obj) or (" " if f.kind == "choice" or f.live else "")
         if f.kind == "toggle":
             w = toggle(bool(cur), lambda on, f=f: self._edit(f, on=on))
+            self.add(f.name, f.label, w, hint=hint or None)
+        elif f.kind == "text":
+            w = QLineEdit(str(cur or ""))
+            w.setMinimumWidth(260)
+            w.setAccessibleName(f.label)
+            w.editingFinished.connect(lambda f=f, w=w: self._edit(f, text=w.text()))
             self.add(f.name, f.label, w, hint=hint or None)
         elif f.kind == "choice":
             w = Seg(list(f.options), cur)
@@ -77,6 +83,9 @@ class SpecForm(Form):
             shown = f.shown(obj)
             if f.kind == "toggle":
                 _set_checked(w, bool(cur))
+            elif f.kind == "text":
+                if not w.hasFocus() and w.text() != str(cur or ""):
+                    w.setText(str(cur or ""))
             elif f.kind == "choice":
                 w.set_value(cur)
             elif f.kind == "optional":

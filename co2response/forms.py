@@ -6,7 +6,7 @@ setting is added, worded and limited in one place and the two front ends cannot 
 apart. Nothing here touches a user interface.
 
 Each ``Field`` edits one attribute of a settings dataclass (``AlarmSettings``,
-``ProcessingOptions`` or ``TestSettings``):
+``ProcessingOptions``, ``BarometerSettings`` or ``TestSettings``):
 
 - ``number``    a number between ``lo`` and ``hi``
 - ``toggle``    a switch
@@ -14,6 +14,7 @@ Each ``Field`` edits one attribute of a settings dataclass (``AlarmSettings``,
 - ``optional``  a number that can be switched off (stored as None): a switch row, and
                 under it the number row (``value_label``) while it is on
 - ``blank``     a number that may be left empty (stored as None)
+- ``text``      a line of text (stored without the spaces around it)
 """
 
 from __future__ import annotations
@@ -81,8 +82,16 @@ def _lag_note(snapshot: Any) -> str:
     lag = getattr(getattr(snapshot, "numbers", None), "co2_lag_sec", math.nan)
     if lag is None or not math.isfinite(lag):
         return ""
-    more = " Longer than that is the sensor's delay: add it here." if lag > 0.45 else ""
+    more = " Longer than that is the sensor's delay." if lag > 0.45 else ""
+    sug = getattr(snapshot, "suggested_co2_delay_ms", math.nan)
+    if sug is not None and math.isfinite(sug):
+        more += f" The last breaths suggest {sug:.0f} ms (Use measured delay)."
     return f" Measured now: CO2 rises {lag:.2f} s after expiration begins; 0.1–0.3 s is normal dead-space washout.{more}"
+
+
+def _barometer_note(snapshot: Any) -> str:
+    text = getattr(snapshot, "barometer", "") or ""
+    return f" {text}" if text else ""
 
 
 ALARM_FIELDS: tuple[Field, ...] = (
@@ -149,8 +158,9 @@ PROCESSING_FIELDS: tuple[Field, ...] = (
         unit="mmHg",
         lo=500,
         hi=800,
-        hint="Used to convert % CO2 to mmHg. Pittsburgh is typically about 735 mmHg; enter the lab's reading for accuracy.",
+        hint="Converts % CO2 to mmHg, so it scales every CO2 number and alarm: 760 where it is really 735 reads 3.4 % high. Typing a value turns the lookup below off.",
         id="pb",
+        live=_barometer_note,
     ),
     Field(
         "co2_delay_ms",
@@ -165,6 +175,44 @@ PROCESSING_FIELDS: tuple[Field, ...] = (
     ),
 )
 
+BAROMETER_FIELDS: tuple[Field, ...] = (
+    Field(
+        "auto",
+        "Look up the barometric pressure",
+        "toggle",
+        hint="The current pressure where the lab is, from the weather (Open-Meteo): when the app starts, then every 30 min, never during a recording. "
+        "Sends the location, rounded to about 1 km, to Open-Meteo; with no place entered and no location from this computer, the internet address goes to GeoJS to find the city.",
+        id="pbauto",
+    ),
+    Field(
+        "place",
+        "Lab location",
+        "text",
+        hint="A town (Pittsburgh, PA) or latitude, longitude (40.443, -79.943). Empty: where this computer is.",
+        when=lambda b: b.auto,
+        id="pbplace",
+    ),
+    Field(
+        "use_device_location",
+        "Use this computer's location",
+        "toggle",
+        hint="Location services (GPS or Wi-Fi) where the browser or the computer has them and allows it; otherwise the city of the internet address.",
+        when=lambda b: b.auto and not b.place,
+        id="pbdevice",
+    ),
+    Field(
+        "elevation_m",
+        "Lab elevation",
+        "blank",
+        unit="m",
+        lo=-450,
+        hi=5000,
+        hint="Height above sea level, floor included (about 4 m a storey). The pressure falls about 0.09 mmHg per metre, so this matters more than the place. Empty: the ground's height at the location.",
+        when=lambda b: b.auto,
+        id="pbelev",
+    ),
+)
+
 TEST_FIELDS: tuple[Field, ...] = (
     Field("height_cm", "Subject height", "blank", unit="cm", lo=30, hi=250, hint="Height and weight go in the file header so the slope can be normalized for body size. Leave empty if not needed.", id="height"),
     Field("weight_kg", "Subject weight", "blank", unit="kg", lo=1, hi=400, id="weight"),
@@ -172,12 +220,14 @@ TEST_FIELDS: tuple[Field, ...] = (
 )
 
 
-def patch_for(f: Field, obj: Any, shown: float | None = None, on: bool | None = None, choice: Any = None) -> dict:
+def patch_for(f: Field, obj: Any, shown: float | None = None, on: bool | None = None, choice: Any = None, text: str | None = None) -> dict:
     """The settings change for an edit of field ``f``: a typed number (``shown``), a
-    switch (``on``) or a choice. Empty when nothing would change."""
+    switch (``on``), a choice or a line of text. Empty when nothing would change."""
     cur = getattr(obj, f.key)
-    if f.kind == "toggle":
-        new: Any = bool(on)
+    if f.kind == "text":
+        new: Any = cur if text is None else str(text).strip()
+    elif f.kind == "toggle":
+        new = bool(on)
     elif f.kind == "choice":
         new = choice
     elif f.kind == "optional" and on is not None:

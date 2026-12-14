@@ -29,6 +29,8 @@ The app is written in Python. It runs in three places, from the same code:
 > [!WARNING]
 > **Research use only.** This is not a medical device. It must never be the only CO2 monitor on a person or animal; keep a certified monitor as the primary alarm. The alarm here works only while the app is running, the computer is awake and a sound output is armed. See [docs/safety.md](docs/safety.md).
 
+**Running a test at the bench?** [QUICKSTART.md](QUICKSTART.md) is the one-page version.
+
 ## Contents
 
 1. [Try it now (no hardware)](#1-try-it-now-no-hardware)
@@ -453,8 +455,8 @@ The pump draws its sample on the subject's side of the flow sensor, so the SFM33
 7. **Sample flow and flow zero:** cap the mouthpiece. All the pump's flow now goes through the SFM3300, so the flow shown is the sample flow. Aim for about 0.2 L/min: change `PUMP_DUTY` in `config.h`, or send `PUMP 120` (any duty 2–255) from **Settings > Connection**. Still capped, zero the flow in **Settings > Calibration**.
 8. **CO2 zero:** with the pump running, turn the stopcock (T1) to room air (fresh air: outside, or a well-ventilated room) for a minute, then **Settings > Connection > CO2 sensor zero > Zero in room air** (sends `CO2ZERO AIR`; the SprintIR-R takes it as 400 ppm). With nitrogen from the lab, **Zero in nitrogen**.
 9. **Valve switch (before recording):** turn the valve to the bag and back. A **Rebreathing** marker, then an end-of-test marker, appear on the trend: turning it to the bag starts the rebreathing phase and back ends the test, so try it before pressing Record.
-10. **CO2 delay:** record a minute of quiet breathing, open it in **Settings > Recordings** (or run `co2response --analyze file.csv`), and set **Settings > General > CO2 signal delay** to (the analysis's "CO2 delay after expiration starts" − 0.2 s) × 1000 ms.
-10. **Alarm light:** **Settings > Alarms > Test alarm**. The Arduino's LED lights; close the app and within 3 s the LED flashes (the board's watchdog).
+10. **CO2 delay:** breathe quietly through the mouthpiece for about a minute, then press **Use measured delay** in **Settings > General** (under **CO2 signal delay**). It sets the delay from how late the CO2 rose in the last clean breaths; press it again after another minute to check that it holds. The PDF report checks it afterwards: under how it was measured, **CO2 rise after exp. start** says whether the delay looked right over the recording's clean breaths, or how many ms were left in or taken out too much. Offline: open a recording in **Settings > Recordings** (or run `co2response --analyze file.csv`) and use (the analysis's "CO2 delay after expiration starts" − 0.2 s) × 1000 ms.
+11. **Alarm light:** **Settings > Alarms > Test alarm**. The Arduino's LED lights; close the app and within 3 s the LED flashes (the board's watchdog).
 
 #### Firmware settings (`firmware/CO2ResponseR4/config.h`)
 
@@ -514,6 +516,8 @@ Wiring, firmware upload and first checks are covered in detail, with a wiring di
 
 ## 3. Running a session, step by step
 
+At the bench, [QUICKSTART.md](QUICKSTART.md) has the same steps on one page.
+
 ### Once per setup
 
 1. **Wire the board.** The Uno R4 board (current build): follow [Wiring the Uno R4 board](#wiring-the-uno-r4-board-every-connection) wire by wire, then its [first power-up checks](#first-power-up-and-checks). The ADC board (earlier build): each sensor output goes to an ADS1115 input (CO2 to A0, flow sensor to A1, pneumotach transducer to A2), and the ADS1115 connects to the Arduino over I2C (SDA, SCL, 5 V, GND). Every ground must be common. See [docs/wiring.md](docs/wiring.md).
@@ -535,7 +539,7 @@ Wiring, firmware upload and first checks are covered in detail, with a wiring di
    - **Flow sensor:** two-point, or enter the datasheet values.
 
    Each channel's card previews the new values live; nothing changes on the monitor until you press **Save**. Saved calibrations are written into every recording.
-7. **Set the barometric pressure** in **Settings > General**. Pittsburgh is usually about 735 mmHg; use the lab's reading. It converts % CO2 to mmHg.
+7. **Check the barometric pressure** in **Settings > General**. It converts % CO2 to mmHg. The app looks it up by itself from the weather where the lab is ([below](#the-barometric-pressure)); enter the lab's elevation there for the closest value, or type the lab's own reading to use that instead.
 8. **Check the alarms.** In **Settings > Alarms**:
    - set the warning limit (default 60 mmHg), the stop limit (default 65 mmHg) and the optional low limit
    - press **Arm audio** until the key turns green
@@ -681,7 +685,7 @@ The host sends `INFO`, `START`, `STOP`, `RATE <hz>` and, to firmware that says `
 
 ### 5.5 The monitor engine (`co2response/engine/monitor.py`)
 
-The engine is the whole data path, with no user-interface code:
+The engine is the whole data path, with no user-interface code: (`MonitorEngine` in `monitor.py`, with the rebreathing test, the hardware around the board, recording and the barometric pressure in their own files next to it):
 
 ```
 source → line parser → sequence tracker → processing pipeline → breaths → numbers / trend → alarm engine → recorder
@@ -719,8 +723,18 @@ Every sample goes through these steps, in order:
    - CO2 % to mmHg: P<sub>CO2</sub> = F<sub>CO2</sub>/100 · (P<sub>B</sub> − P<sub>H2O</sub>), where P<sub>B</sub> is the barometric pressure set in Settings > General. The optional BTPS water-vapor correction subtracts 47 mmHg.
    - Pneumotach pressure to flow: flow = k1·ΔP + k2·ΔP·|ΔP| (k1 from the syringe calibration).
    - Optional gas conditions for the pneumotach flow, both off by default ([docs/calibration.md](docs/calibration.md#gas-conditions-and-timing)): volumes at body conditions (BTPS, about ×1.09 at 22 °C), and a bag-gas factor between the Rebreathing and End-of-test markers (a pneumotach calibrated in air over-reads in an oxygen-rich bag).
-   - **CO2 delay:** if a CO2 delay is set (a sidestream analyser's sample line), the flow signals are held back by that much, so each breath's CO2 lines up with its flow.
+   - **CO2 delay:** if a CO2 delay is set (a sidestream analyser's sample line), the flow signals are held back by that much, so each breath's CO2 lines up with its flow. **Use measured delay** (Settings > General) sets it from the last clean breaths: the delay in use plus how much later than 0.2 s (dead-space washout) after expiration starts the CO2 still rises.
 6. **Breath detection** ([§5.8](#58-breath-detection-and-the-numbers)) and the **breath screen** ([§5.7](#57-noise-removal)).
+
+#### The barometric pressure
+
+P<sub>B</sub> scales every CO2 value in mmHg, the alarms included: 760 mmHg where it is really 735 (Pittsburgh's usual) reads 3.4 % high, about 2 mmHg at the 60 mmHg warning limit, and the weather moves it by up to about ±15 mmHg. So the app looks it up by itself (`co2response/barometer.py`, **Settings > General > Barometric pressure lookup**, on by default):
+
+- **Where the lab is,** in this order: the place typed in **Lab location** (a town, or latitude, longitude); this computer's location services (GPS or Wi-Fi: the browser's location, which it asks permission for once; in the standalone desktop app, the system's location services on Windows, macOS and Linux, which it asks permission for once on macOS; a pip or source install needs the optional `PySide6-Addons` package, the same version as `PySide6-Essentials`, for that, and otherwise uses Windows location services where it can); otherwise the city of the internet address (GeoJS). An internet address placed only by its country is not used.
+- **The pressure:** [Open-Meteo](https://open-meteo.com)'s current *surface* pressure there (the pressure at the ground, not a weather map's sea-level pressure), moved to the **Lab elevation** if one is entered (about 0.09 mmHg less per metre up; count about 4 m a storey). Without it the ground's height at the location is used, which is close for a ground-floor lab found by name or by location services. A city found from the internet address can be off by the city's hills (±100 m is ±9 mmHg), so enter the elevation then.
+- **When:** at start, then every 30 minutes, and at once when the location or elevation changes (**Look up now** too). **Never during a recording:** a new value waits until it stops, so a recording has one pressure, and the first row of each recording says where it came from (`BAROMETER 733.1 mmHg looked up: Pittsburgh, Pennsylvania (place, …)`, or `BAROMETER 735 mmHg entered by hand`).
+- **Typing a pressure** in the **Barometric pressure** field turns the lookup off and uses that value. With no internet, the last value stays in use and the screen says why the lookup failed.
+- **Privacy:** only the location, rounded to 0.01° (about 1 km), goes to Open-Meteo; with no place entered and no location services, the internet address goes to GeoJS to find its city. No recording, setting or identifier is sent. Turn the lookup off in a lab where nothing may leave the computer.
 
 ### 5.7 Noise removal
 
@@ -950,7 +964,7 @@ The simulator emulates either board (**Settings**, `--board`, or `h` in the term
 
 A physiological model (`physiology.py`) generates the CO2 and flow waveforms. Every value the monitor shows can be set: EtCO2 and FiCO2, RR, VT and the I:E ratio (and so peak inspiratory flow), the capnogram's shape, a CO2 rise with an adjustable breathing response, apnea, unplugged sensors, a stalled data stream, sensor noise, ADC spikes, partial breaths, serial line errors and a miscalibrated flow sensor. An emulated firmware (`core.py`) turns the waveforms into real protocol lines with real checksums and sequence numbers.
 
-A **whole simulated test** is a situation that also presses the test keys (`engine/monitor.py`, `_run_sim_test`): baseline, the "valve" (which decides whether the simulated CO2 rises), the end of the test when the stop alarm sounds or the CO2 stops rising, then recovery. It is timed on the simulated clock, so at 10× the whole test takes about 20 s, and the engine scales its own test timers, the skipped first seconds and the steadiness window by the same factor, so the fit is the same at any speed. The simulated board has a valve output.
+A **whole simulated test** is a situation that also presses the test keys (`engine/test_workflow.py`, `_run_sim_test`): baseline, the "valve" (which decides whether the simulated CO2 rises), the end of the test when the stop alarm sounds or the CO2 stops rising, then recovery. It is timed on the simulated clock, so at 10× the whole test takes about 20 s, and the engine scales its own test timers, the skipped first seconds and the steadiness window by the same factor, so the fit is the same at any speed. The simulated board has a valve output.
 
 `controls.py` lists the panel's sliders, switches and situations ([§1](#simulation-panel)); the desktop window and the browser page both build their panel from it. The old single-choice scenarios (`normal`, `co2Ramp`, `apnea`, `co2Disconnect`, `noData`, `noisy`, `artifacts`) still work, and a test runs every situation through the real engine and checks the monitor reads what was set.
 
@@ -1004,6 +1018,7 @@ co2response/                    the monitor (python -m co2response)
   connection_form.py            the Connection screen's choices, limits and wording, for both front ends
   paths.py                      where settings and sessions are stored (CO2R_HOME overrides)
   keep_awake.py                 keeps the computer awake while a device is connected
+  barometer.py                  looks up the lab's barometric pressure from where it is (place, location services, internet address) and the weather
   jsfmt.py                      number/time formatting that keeps session files stable across versions
   sim/                          physiological model (physiology.py), firmware emulation (core.py), simulation panel controls and situations (controls.py)
   processing/
@@ -1029,7 +1044,12 @@ co2response/                    the monitor (python -m co2response)
     labchart.py                 reads a LabChart (PowerLab) text export and turns it into a session
     capno_export.py             puts a Capnostream 35's exported CO2 (a file, after the study) together with an Arduino recording's flow
   engine/
-    monitor.py                  the engine: everything between the source and the screen
+    monitor.py                  the engine: everything between the source and the screen (connection, data path, checks, alarms, snapshot)
+    test_workflow.py            its rebreathing test: markers, phases, the whole simulated test, the response graph
+    hardware.py                 its hardware around the board: Capnostream, flow cable, button, reed switch, valve, hardware check, calibration captures
+    recording.py                its recording: start, stop, continue a saved file, exports of the live session
+    barometric.py               its barometric pressure, kept up to date from the weather where the monitor is
+    common.py                   what those share: limits, helpers, the snapshot the screens read
     co2_trace.py                the CO2 waveform of the whole test, kept small, for the EtCO2 trend
     link_test.py                the hardware check
   ui/                           desktop window (PySide6): monitor, settings pages, session review
@@ -1223,8 +1243,8 @@ These are the values the app uses until the [open questions](docs/open-questions
 - **Flow sensor connection:** the sensor clips into Sensirion's evaluation cable, which plugs into the laptop, not the Arduino (`FLOW_ON_ARDUINO 0`). The cable bypasses the USB isolator, so the laptop must run on battery whenever a person is connected.
 - **Sensor calibration:** both sensors use their factory calibration (gain 1). Before a session, zero the SprintIR in room air and check the flow with a 3 L syringe. A calibration-gas check can trim the CO2 gain.
 - **Flow direction:** inspiration reads positive with the SFM3300's arrow pointing towards the subject (`SFM_FLOW_SIGN 1`). Check this on the first breaths.
-- **Sample flow:** 0.15–0.25 L/min (`PUMP_DUTY 140`, about 0.2 L/min, the SprintIR-R datasheet's test flow). Measure it with the mouthpiece capped ([wiring](docs/wiring.md#setting-the-sample-flow-and-zeroing-the-flow-sensor)). The pump draws through the sample port on the subject's side of the flow sensor. So every breath reads slightly too much inspired volume and too little expired volume, by the sample flow.
-- **CO2 delay:** 0 ms by default, as for a mainstream sensor. The SprintIR is sidestream, so its CO2 arrives late: roughly 1.5 s for 1 m of 2.5 mm tubing at 0.2 L/min. Measure the delay from a minute of quiet breathing and enter it in **Settings → General → CO2 signal delay** before trusting the per-breath pairing.
+- **Sample flow:** 0.15–0.25 L/min (`PUMP_DUTY 140`, about 0.2 L/min, the SprintIR-R datasheet's test flow). Measure it with the mouthpiece capped ([wiring](docs/wiring.md#setting-the-sample-flow-and-zeroing-the-flow-sensor)). The pump draws through the sample port on the subject's side of the flow sensor, which adds the sample flow to every reading. **Zero the flow with the mouthpiece still capped and the pump running**: that takes the pump's draw out of every breath, so there is no separate correction to set.
+- **CO2 delay:** 0 ms by default, as for a mainstream sensor. The SprintIR is sidestream, so its CO2 arrives late: roughly 1.5 s for 1 m of 2.5 mm tubing at 0.2 L/min. After a minute of quiet breathing, press **Settings → General → Use measured delay** before trusting the per-breath pairing.
 - **Valve:** manual. The reed switch on the handle reports its position, and the app only alarms. A valve servo is optional (`SERVO_PIN`, off by default).
 - **Capnostream 35:** the app can use this as the CO2 source in place of the SprintIR ([capnostream.md](docs/capnostream.md)). It has not been tried with a real monitor or a real export.
 
@@ -1247,7 +1267,7 @@ These are the values the app uses until the [open questions](docs/open-questions
   All of these are assumptions to confirm with CHOP and the mentors.
 - **Volumes:** as measured, with no BTPS correction and no bag-gas factor unless those are switched on. Which convention to report is a clinical decision.
 - **Noise screen:** a signal-to-noise ratio of 8; a breath without a plateau is partial only if its EtCO2 is also more than 5 mmHg (12 %) under the recent breaths'; outliers over 8 mmHg; flow out of range for over 0.1 s. Loosened after it left out too many normal breaths (the plateau rule, with a sidestream sensor's delay and rounded capnogram). The signal-to-noise ratio stays at 8: noise that trips it already lifts EtCO2 by about 7 mmHg. Check them against real recordings with `--all-breaths` and adjust them in `co2response/processing/denoise.py` if good breaths are still being left out.
-- **Barometric pressure:** 760 mmHg by default; Pittsburgh is usually near 735 mmHg. Set the lab's value in Settings > General.
+- **Barometric pressure:** looked up by itself (Settings > General), see [The barometric pressure](#the-barometric-pressure). 760 mmHg until the first lookup, or when there is no internet; type the lab's reading to use that instead.
 - **LabChart import:** written from LabChart's documented text-export layout. Not yet tried on a real CHOP export.
 
 ### The ADC board (earlier build)
@@ -1277,6 +1297,7 @@ These apply only to the Arduino Uno with the ADS1115.
 
 | Document | Contents |
 | --- | --- |
+| **[QUICKSTART.md](QUICKSTART.md)** | One page for the operator at the bench: connect, zero, baseline, rebreathe, report, and what to do when something goes wrong |
 | **[SETUP-GUIDE.md](SETUP-GUIDE.md)** | Step-by-step setup and operation: wiring, firmware, install, checks, calibration, sessions, troubleshooting |
 | [docs/wiring.md](docs/wiring.md) | Pin-by-pin wiring |
 | [docs/protocol.md](docs/protocol.md) | Serial protocol (test vectors in `docs/protocol-fixtures.json`) |

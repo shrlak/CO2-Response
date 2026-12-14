@@ -220,7 +220,7 @@ The pump draws its sample through the sample port, which is on the subject's sid
 
 ### The CO2 delay
 
-The sample line makes the CO2 arrive later than the flow: roughly the tubing's volume divided by the sample flow (1 m of 2.5 mm tubing at 0.2 L/min is about 1.5 s), plus the sensor's response. Record a minute of quiet breathing and open it in **Settings > Recordings > Open** (or run `co2response --analyze file.csv`). The in-depth analysis gives **CO2 delay after expiration starts**; put (that − 0.2 s) × 1000 into **Settings > Display & units > CO2 signal delay** (ms), so each breath's CO2 is paired with its own flow.
+The sample line makes the CO2 arrive later than the flow: roughly the tubing's volume divided by the sample flow (1 m of 2.5 mm tubing at 0.2 L/min is about 1.5 s), plus the sensor's response. Record a minute of quiet breathing and open it in **Settings > Recordings > Open** (or run `co2response --analyze file.csv`). The in-depth analysis gives **CO2 delay after expiration starts**; put (that − 0.2 s) × 1000 into **Settings > General > CO2 signal delay** (ms), so each breath's CO2 is paired with its own flow. Quicker, while the subject breathes through the mouthpiece: press **Use measured delay** under that field once the monitor has a few clean breaths; it does the same sum on the last 10 breaths.
 
 ### Zeroing the CO2 sensor
 

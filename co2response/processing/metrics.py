@@ -28,6 +28,22 @@ def median(xs: Sequence[float]) -> float:
     return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2
 
 
+#: how long after expiration begins the CO2 rises with no sensor delay at all (the
+#: anatomical dead space washing out), s: the rest of the measured lag is the delay
+CO2_WASHOUT_SEC = 0.2
+
+
+def suggest_co2_delay_ms(lags_sec: list[float], applied_ms: float) -> float:
+    """The CO2 delay, ms (to 10 ms, 0-5000), that lines the CO2 up with the flow, from
+    recent breaths' CO2 lags measured with ``applied_ms`` already in use. NaN with fewer
+    than 5 measured lags. The lag left after washout is added to (or, if negative, taken
+    off) the delay in use, so pressing it again after the next breaths refines it."""
+    lags = [x for x in lags_sec if math.isfinite(x)]
+    if len(lags) < 5:
+        return NAN
+    return float(min(5000, max(0, round((applied_ms + (median(lags) - CO2_WASHOUT_SEC) * 1000) / 10) * 10)))
+
+
 def respiratory_rate(breaths: Sequence[Breath], n: int = 4) -> float:
     """Breaths/min: 60 / mean period of the last ``n`` breaths."""
     p = [b.period_sec for b in breaths[-n:]]

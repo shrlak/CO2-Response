@@ -27,7 +27,7 @@ If anything connects to a person or animal, the Arduino and ADC must be isolated
 ## Data handling
 
 - **No patient identifiers.** Sessions are named by study code and date/time only. Do not put names, MRNs or dates of birth in the study code or event labels.
-- Data never leaves the computer: the app talks to the Arduino directly and has no network features apart from the optional bridge, which listens on localhost unless you choose otherwise.
+- Recorded data never leaves the computer: the app talks to the Arduino directly. Its network use is the optional bridge (localhost unless you choose otherwise), the update check, and the barometric-pressure lookup, which sends only the lab's approximate location (rounded to about 1 km) to Open-Meteo and, if no location is known, the internet address to GeoJS. Turn the lookup off in **Settings > General** where nothing may leave the computer, and type the pressure in.
 - Recorded CSVs, calibrations and settings stay on the computer that made them.
 
 ## Supported computers

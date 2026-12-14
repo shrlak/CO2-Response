@@ -348,7 +348,7 @@ def test_the_engine_takes_the_flow_from_the_cable(tmp_path, monkeypatch):
 
     from test_engine import run_real
 
-    import co2response.engine.monitor as monitor_mod
+    import co2response.engine.hardware as monitor_mod
     from co2response.alarms.audio import SilentAudio
     from co2response.engine.monitor import MonitorEngine
     from co2response.settings import SettingsStore

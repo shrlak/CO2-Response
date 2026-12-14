@@ -2,7 +2,7 @@
 # research use only,not for clinical decision-making
 # study_code,SAMPLE
 # started,2026-11-05T05:00:00.000Z
-# app_version,0.4.0
+# app_version,0.13.0
 # source,Simulator
 # firmware,unknown
 # rate_hz,100
@@ -13,7 +13,7 @@
 # alarm_settings,{"source":"etco2","highMmHg":60,"stopMmHg":65,"stopDelaySec":0.5,"lowMmHg":null,"delayBreaths":2,"delaySec":5,"hysteresisMmHg":2,"silenceSec":120,"volume":0.8,"apneaSec":20,"rebreathingMaxSec":300,"leakPct":20,"autoValve":false,"calibrationMaxAgeH":24}
 # test,{"responseSkipSec":30,"calibrationBreaths":4,"calibrationSec":15,"heightCm":null,"weightKg":null,"ageYears":null}
 time_s,wall_time_iso,t_ms,seq,v0,v1,v2,v3,co2_mmHg,co2_pct,flow_lpm,pneumo_pa,pneumo_lpm,spo2_pct,breath,etco2_mmHg,fico2_mmHg,rr_bpm,vt_ml,mv_lpm,peak_insp_lpm,period_s,vte_ml,breath_quality,event
-0.060,2026-11-05T05:00:00.060Z,10,0,2.0424,2.5064,2.5272,,31.04,4.085,0.26,5.4,1.09,,,,,,,,,,,,RECORDING_STARTED source=Simulator
+0.060,2026-11-05T05:00:00.060Z,10,0,2.0424,2.5064,2.5272,,31.04,4.085,0.26,5.4,1.09,,,,,,,,,,,,RECORDING_STARTED source=Simulator | BAROMETER 760 mmHg not looked up yet
 0.070,2026-11-05T05:00:00.070Z,20,1,1.6738,2.5315,2.5361,,30.67,4.035,0.32,5.6,1.11,,,,,,,,,,,,
 0.080,2026-11-05T05:00:00.080Z,30,2,1.3711,2.5592,2.5676,,29.17,3.838,0.61,6.4,1.27,,,,,,,,,,,,
 0.090,2026-11-05T05:00:00.090Z,40,3,1.1076,2.5721,2.5911,,26.34,3.466,1.16,8.5,1.70,,,,,,,,,,,,
