@@ -416,3 +416,16 @@ def test_engine_puts_the_suggestion_into_the_settings(tmp_path):
     assert 0 <= ms <= 200  # the simulator has no sensor delay: only its 0.3 s washout
     assert e.use_suggested_co2_delay() == ms
     assert e.settings.processing.co2_delay_ms == ms
+
+
+def test_location_check_says_which_location_services_the_app_can_use(monkeypatch, capsys):
+    import co2response.ui.location as loc
+    from co2response.__main__ import main
+
+    assert isinstance(loc.location_sources(), list)  # [] where Qt's positioning is not installed
+    monkeypatch.setattr(loc, "location_sources", lambda: ["corelocation"])
+    assert main(["--location-check"]) == 0
+    assert "Location services: corelocation" in capsys.readouterr().out
+    monkeypatch.setattr(loc, "location_sources", lambda: [])
+    assert main(["--location-check"]) == 1  # the release build fails on this
+    assert "PySide6-Addons" in capsys.readouterr().out

@@ -70,6 +70,11 @@ def main(argv: list[str] | None = None) -> int:
     fc.add_argument("--flow-cable-seconds", type=float, default=10, metavar="SEC", help="with --flow-cable: how long to read (default 10)")
     ap.add_argument("--exit-after", type=float, default=None, metavar="SEC", help="close the window by itself after this many seconds (for checking an installation)")
     ap.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
+    ap.add_argument(
+        "--location-check",
+        action="store_true",
+        help="say which of the system's location services the app can use for the barometric-pressure lookup, and exit (1 if none)",
+    )
     ap.add_argument("--update", action="store_true", help="update to the latest version from GitHub (or git pull, when run from a copy of the repository) and exit")
     args = ap.parse_args(argv)
 
@@ -85,6 +90,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.update:
         return update()
+
+    if args.location_check:
+        try:
+            from .ui.location import location_sources
+        except ImportError:  # no Qt at all (a terminal-only install)
+            sources: list[str] = []
+        else:
+            sources = location_sources()
+        if sys.stdout is not None:  # a windowed Windows app has no console to print to
+            print(f"Location services: {', '.join(sources)}" if sources else "No location services: Qt's positioning (PySide6-Addons) is not installed")
+        return 0 if sources else 1
 
     if args.flow_cable:
         from .sources.flow_cable import bench_check

@@ -1,7 +1,9 @@
 """Where this computer is, for the barometric-pressure lookup (desktop window).
 
-Uses Qt's positioning (the system's location services: GPS, Wi-Fi) when the optional
-``PySide6-Addons`` package is installed: ``pip install PySide6-Addons``. Without it,
+Uses Qt's positioning (the system's location services: GPS, Wi-Fi): Core Location on
+macOS, Windows location services, geoclue on Linux. The standalone app always has it
+(release.yml installs ``PySide6-Addons`` for the build); a pip or source install has it
+once ``PySide6-Addons`` is installed (the same version as ``PySide6-Essentials``). Without it,
 or with location services off or not allowed, nothing happens here and the lookup
 finds the lab another way (co2response/barometer.py: the place entered, Windows
 location services, or the internet address's city).
@@ -15,6 +17,18 @@ import time
 from PySide6.QtCore import QObject, QTimer
 
 from ..barometer import DEVICE_MAX_AGE_S, Fix
+
+
+def location_sources() -> list[str]:
+    """The system location services Qt can use here, e.g. ['corelocation'] on macOS,
+    ['winrt'] on Windows, ['geoclue2', 'nmea'] on Linux; [] without Qt's positioning."""
+    try:
+        from PySide6.QtCore import QCoreApplication
+        from PySide6.QtPositioning import QGeoPositionInfoSource
+    except ImportError:
+        return []
+    _app = QCoreApplication.instance() or QCoreApplication([])  # noqa: F841 - plugins need an application
+    return [str(s) for s in QGeoPositionInfoSource.availableSources()]
 
 
 def start_positioning(app, engine) -> QObject | None:
