@@ -182,6 +182,23 @@ def _breath_timing(s: ParsedSession, b: BreathRec, t: np.ndarray, flow: np.ndarr
     return out
 
 
+def _signals(s: ParsedSession) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Time (s), airway flow (L/min: the pneumotach's if it has any, else the flow
+    sensor's) and CO2 (mmHg) of a recording, as arrays."""
+    t = np.asarray(s.time_s, float)
+    pneumo = np.asarray(s.pneumo_lpm, float)
+    flow = pneumo if np.isfinite(pneumo).any() else np.asarray(s.flow_lpm, float)
+    return t, flow, np.asarray(s.co2_mmhg, float)
+
+
+def co2_rise_delays(s: ParsedSession) -> list[float]:
+    """How long after expiration began the CO2 rose half-way, s, for each clean breath
+    (NaN where it could not be measured). With the recording's CO2 delay already
+    removed, about 0.1-0.3 s is dead space; more is delay that was not removed."""
+    t, flow, co2 = _signals(s)
+    return [_breath_timing(s, b, t, flow, co2)["delay"] for b in s.breaths if (b.quality or "ok") in ("ok", "excluded")]
+
+
 # ---------------------------------------------------------------- the analysis
 
 
@@ -237,8 +254,7 @@ def analyze_session(s: ParsedSession, file_name: str = "") -> Analysis:
     for q in ("ok", "noisy", "artifact", "outlier", "excluded"):
         if q in q_counts or q == "ok":
             add("quality", f"breaths {q}", float(q_counts.get(q, 0)), "", f"{q_counts.get(q, 0) / total * 100:.0f} % of breaths" if total else "")
-    co2 = np.asarray(s.co2_mmhg, float)
-    flow = np.asarray(s.pneumo_lpm, float) if np.isfinite(np.asarray(s.pneumo_lpm, float)).any() else np.asarray(s.flow_lpm, float)
+    _, flow, co2 = _signals(s)
     if s.n:
         add("quality", "CO2 missing", float(np.mean(~np.isfinite(co2)) * 100), "%", "samples with no CO2 value (sensor not answering, or removed as noise)")
         add("quality", "flow missing", float(np.mean(~np.isfinite(flow)) * 100), "%")
