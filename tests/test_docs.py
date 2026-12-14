@@ -45,3 +45,26 @@ def test_firmware_and_protocol_document_agree_on_the_watchdog():
         assert token in sketch
     pin = re.search(r"#define VALVE_PIN (-?\d+)", config).group(1)
     assert f"pin {pin} by default" in protocol
+
+
+def test_the_quick_start_names_only_keys_and_messages_the_app_has():
+    """QUICKSTART.md is read at the bench: every key, setting and message it names in bold
+    must be in the app, so renaming one in the app shows up here."""
+    import re
+
+    guide = (ROOT / "QUICKSTART.md").read_text(encoding="utf-8")
+    app = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "co2response").rglob("*.py"))
+    # alarm texts are built from the sensor's name and the fault
+    app += "\nFLOW SENSOR NOT ANSWERING\nCO2 SENSOR NOT ANSWERING"
+    named = set()
+    for bold in re.findall(r"\*\*([^*]+)\*\*", guide):
+        for part in bold.split(" > "):  # a path through the settings: Settings > Connection > …
+            part = re.sub(r" \(.*\)$", "", part.strip().strip("●■ ").rstrip(".:"))
+            plain = ("Settings", "bag", "room air", "steady", "amber warning", "r²", "End the test", "Research use only: never a basis for a clinical decision")
+            if part and part not in plain:
+                named.add(part)
+    # the report's rows and the barometric pressure are checked for in their own words
+    missing = sorted(p for p in named if p not in app and p.lower() not in app.lower() and not re.fullmatch(r"[\w ]*\b(min|mmHg|Hz)\b.*|\d.*", p))
+    assert not missing, f"QUICKSTART.md names what the app does not have: {missing}"
+    for link in re.findall(r"\]\(((?!https?:)[^)#]+)", guide):
+        assert (ROOT / link).exists(), link

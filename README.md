@@ -29,6 +29,8 @@ The app is written in Python. It runs in three places, from the same code:
 > [!WARNING]
 > **Research use only.** This is not a medical device. It must never be the only CO2 monitor on a person or animal; keep a certified monitor as the primary alarm. The alarm here works only while the app is running, the computer is awake and a sound output is armed. See [docs/safety.md](docs/safety.md).
 
+**Running a test at the bench?** [QUICKSTART.md](QUICKSTART.md) is the one-page version.
+
 ## Contents
 
 1. [Try it now (no hardware)](#1-try-it-now-no-hardware)
@@ -454,7 +456,7 @@ The pump draws its sample on the subject's side of the flow sensor, so the SFM33
 8. **CO2 zero:** with the pump running, turn the stopcock (T1) to room air (fresh air: outside, or a well-ventilated room) for a minute, then **Settings > Connection > CO2 sensor zero > Zero in room air** (sends `CO2ZERO AIR`; the SprintIR-R takes it as 400 ppm). With nitrogen from the lab, **Zero in nitrogen**.
 9. **Valve switch (before recording):** turn the valve to the bag and back. A **Rebreathing** marker, then an end-of-test marker, appear on the trend: turning it to the bag starts the rebreathing phase and back ends the test, so try it before pressing Record.
 10. **CO2 delay:** breathe quietly through the mouthpiece for about a minute, then press **Use measured delay** in **Settings > General** (under **CO2 signal delay**). It sets the delay from how late the CO2 rose in the last clean breaths; press it again after another minute to check that it holds. The PDF report checks it afterwards: under how it was measured, **CO2 rise after exp. start** says whether the delay looked right over the recording's clean breaths, or how many ms were left in or taken out too much. Offline: open a recording in **Settings > Recordings** (or run `co2response --analyze file.csv`) and use (the analysis's "CO2 delay after expiration starts" − 0.2 s) × 1000 ms.
-10. **Alarm light:** **Settings > Alarms > Test alarm**. The Arduino's LED lights; close the app and within 3 s the LED flashes (the board's watchdog).
+11. **Alarm light:** **Settings > Alarms > Test alarm**. The Arduino's LED lights; close the app and within 3 s the LED flashes (the board's watchdog).
 
 #### Firmware settings (`firmware/CO2ResponseR4/config.h`)
 
@@ -513,6 +515,8 @@ Wiring, firmware upload and first checks are covered in detail, with a wiring di
 ---
 
 ## 3. Running a session, step by step
+
+At the bench, [QUICKSTART.md](QUICKSTART.md) has the same steps on one page.
 
 ### Once per setup
 
@@ -1293,6 +1297,7 @@ These apply only to the Arduino Uno with the ADS1115.
 
 | Document | Contents |
 | --- | --- |
+| **[QUICKSTART.md](QUICKSTART.md)** | One page for the operator at the bench: connect, zero, baseline, rebreathe, report, and what to do when something goes wrong |
 | **[SETUP-GUIDE.md](SETUP-GUIDE.md)** | Step-by-step setup and operation: wiring, firmware, install, checks, calibration, sessions, troubleshooting |
 | [docs/wiring.md](docs/wiring.md) | Pin-by-pin wiring |
 | [docs/protocol.md](docs/protocol.md) | Serial protocol (test vectors in `docs/protocol-fixtures.json`) |
