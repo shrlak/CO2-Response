@@ -259,7 +259,7 @@ Do this after wiring, after moving the setup, and at the start of each study day
 
 The app converts volts to real units using the numbers in **Settings → Calibration**. Until you calibrate, it uses placeholder values that are almost certainly wrong for your sensors. Calibrate in this order (full details in [docs/calibration.md](docs/calibration.md)):
 
-1. **Barometric pressure.** In **Settings → General**, set the lab's barometric pressure. Pittsburgh is usually near 735 mmHg, not 760; the difference changes every CO2 reading in mmHg by about 3 %.
+1. **Barometric pressure.** In **Settings → General**, check the barometric pressure. The app looks it up from the weather where the lab is (Pittsburgh is usually near 735 mmHg, not 760; the difference changes every CO2 reading in mmHg by about 3 %). Under **Barometric pressure lookup**, type the lab's location if the one found is wrong, and enter the **Lab elevation** (height above sea level, about 4 m a storey) for the closest value. With a barometer in the lab, type its reading into **Barometric pressure** instead: that turns the lookup off.
 2. **CO2: zero and span.** Calibration card **CO2 → Zero & span**:
    1. Flow room air through the sample line and press **Capture** on point A (0.04 %).
    2. Flow the calibration gas, enter its certified value (for example 5.00 %), and press **Capture** on point B.

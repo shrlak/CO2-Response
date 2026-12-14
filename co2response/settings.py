@@ -24,7 +24,7 @@ def _camel(name: str) -> str:
 
 
 #: number settings that may also be None ("off", or "not entered")
-NULLABLE = frozenset({"low_mm_hg", "stop_mm_hg", "height_cm", "weight_kg", "age_years"})
+NULLABLE = frozenset({"low_mm_hg", "stop_mm_hg", "height_cm", "weight_kg", "age_years", "elevation_m"})
 
 
 def to_dict(obj: Any) -> Any:
@@ -69,6 +69,8 @@ def from_dict(cls, d: Any):
 
 @dataclass
 class ProcessingOptions:
+    #: converts % CO2 to mmHg. Looked up by itself where ``BarometerSettings.auto`` is on
+    #: (co2response/barometer.py); 760 until the first lookup or a value typed in
     barometric_mm_hg: float = 760
     water_vapor: bool = False
     filter_on: bool = True
@@ -174,6 +176,28 @@ class FlowCableSettings:
 
 
 @dataclass
+class BarometerSettings:
+    """Looking up the lab's barometric pressure (``ProcessingOptions.barometric_mm_hg``)
+    from the weather where the lab is. See ``co2response/barometer.py``."""
+
+    #: look it up by itself (at start, then every 30 min; never during a recording).
+    #: Typing a pressure in turns this off
+    auto: bool = True
+    #: the lab's location: a place name ("Pittsburgh, PA") or "latitude, longitude";
+    #: "" = find it (this computer's location services, else its internet address)
+    place: str = ""
+    #: ask the computer or the browser where it is (location services: GPS or Wi-Fi)
+    use_device_location: bool = True
+    #: the lab's height above sea level, floor included, m. None = the ground's height at
+    #: the location (the pressure falls about 0.09 mmHg per metre up)
+    elevation_m: float | None = None
+    #: the last value looked up, for the settings screen: e.g. "733.1 mmHg at Pittsburgh,
+    #: Pennsylvania (the place entered), 280 m", and when (ISO 8601, UTC)
+    last: str = ""
+    last_at: str = ""
+
+
+@dataclass
 class TestSettings:
     """The rebreathing test: how the response is analysed, and the subject's size.
 
@@ -276,6 +300,7 @@ class Settings:
     test: TestSettings = field(default_factory=TestSettings)
     capno: CapnoSettings = field(default_factory=CapnoSettings)
     flow_cable: FlowCableSettings = field(default_factory=FlowCableSettings)
+    barometer: BarometerSettings = field(default_factory=BarometerSettings)
     study_code: str = "STUDY-01"
     baud_rate: int = 115200
     bridge_url: str = "ws://localhost:8765"
@@ -330,6 +355,9 @@ def sanitize_alarms(a: AlarmSettings) -> AlarmSettings:
 def sanitize_processing(p: ProcessingOptions) -> ProcessingOptions:
     return dataclasses.replace(
         p,
+        # outside 500-800 (e.g. 0 from a damaged settings file, which would divide by zero
+        # in mmHg → %) the value is not a pressure at all: back to the standard one
+        barometric_mm_hg=p.barometric_mm_hg if _clamp(p.barometric_mm_hg, 500, 800, None) == p.barometric_mm_hg else 760,
         co2_delay_ms=_clamp(p.co2_delay_ms, 0, 5000, 0),
         ambient_temp_c=_clamp(p.ambient_temp_c, 0, 40, 22),
         rebreathing_gas_factor=_clamp(p.rebreathing_gas_factor, 0.5, 1.5, 1),
@@ -347,6 +375,17 @@ def sanitize_capno(c: CapnoSettings) -> CapnoSettings:
         delay_ms=_clamp(c.delay_ms, 0, 10000, 2700),
         port=str(c.port or "").strip(),
         fields=str(c.fields or "").strip(),
+    )
+
+
+def sanitize_barometer(b: BarometerSettings) -> BarometerSettings:
+    elev = b.elevation_m
+    return dataclasses.replace(
+        b,
+        auto=bool(b.auto),
+        place=str(b.place or "").strip()[:120],
+        use_device_location=bool(b.use_device_location),
+        elevation_m=None if elev is None else _clamp(elev, -450, 5000, 0),
     )
 
 
@@ -402,12 +441,17 @@ class SettingsStore:
             self.save_error = f"{p.name}: {e.strerror or e}"
 
     def load_settings(self) -> Settings:
-        s = from_dict(Settings, self._read(self.settings_path) or {})
+        raw = self._read(self.settings_path) or {}
+        s = from_dict(Settings, raw)
         s.alarms = sanitize_alarms(s.alarms)
         s.processing = sanitize_processing(s.processing)
         s.test = sanitize_test(s.test)
         s.capno = sanitize_capno(s.capno)
         s.flow_cable = sanitize_flow_cable(s.flow_cable)
+        s.barometer = sanitize_barometer(s.barometer)
+        if isinstance(raw, dict) and "barometer" not in raw and s.processing.barometric_mm_hg != 760:
+            # settings from before the lookup, with a pressure typed in: keep using that one
+            s.barometer.auto = False
         if s.trend_series not in ("etco2", "mv", "rr"):
             s.trend_series = "etco2"
         if s.hardware not in HARDWARE:

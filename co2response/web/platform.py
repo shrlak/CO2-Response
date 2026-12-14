@@ -347,3 +347,67 @@ class WakeLock:
                 await s.release()
             except Exception:  # noqa: BLE001
                 pass
+
+
+# ------------------------------------------------------------------ barometric pressure
+
+
+async def fetch_json(url: str):
+    """The JSON at ``url``, with the browser's own fetch (Open-Meteo and GeoJS allow it)."""
+    from pyodide.http import pyfetch
+
+    r = await pyfetch(url)
+    if not r.ok:
+        raise OSError(f"HTTP {r.status}")
+    return await r.json()
+
+
+async def browser_location(timeout_s: float = 15):
+    """Where the browser says it is (GPS or Wi-Fi; it asks the user the first time), or
+    None if it will not say."""
+    import time
+
+    from ..barometer import Fix
+
+    geo = getattr(js.navigator, "geolocation", None)
+    if not geo:
+        return None
+    fut = asyncio.get_event_loop().create_future()
+
+    def ok(pos):
+        if not fut.done():
+            fut.set_result(pos)
+
+    def bad(_err):
+        if not fut.done():
+            fut.set_result(None)
+
+    okp, badp = create_proxy(ok), create_proxy(bad)
+    try:
+        geo.getCurrentPosition(okp, badp, obj({"enableHighAccuracy": False, "timeout": int(timeout_s * 1000), "maximumAge": 600000}))
+        pos = await asyncio.wait_for(fut, timeout_s + 5)
+    except Exception:  # noqa: BLE001 - no location is an answer too
+        pos = None
+    finally:
+        okp.destroy()
+        badp.destroy()
+    if pos is None:
+        return None
+    c = pos.coords
+    lat, lon = float(c.latitude), float(c.longitude)
+    return Fix(lat, lon, "device", f"{lat:.2f}, {lon:.2f}", accuracy_km=float(c.accuracy) / 1000, at=time.time())
+
+
+def barometer_fetch(req, deliver) -> None:
+    """The engine's fetcher in the browser (see ``MonitorEngine.barometer_fetch``)."""
+    from ..barometer import BarometerError, lookup
+
+    async def go():
+        try:
+            deliver(await lookup(req, fetch_json, browser_location), "")
+        except BarometerError as e:
+            deliver(None, str(e))
+        except Exception as e:  # noqa: BLE001 - a lookup must never take the monitor down
+            deliver(None, str(e) or type(e).__name__)
+
+    asyncio.ensure_future(go())

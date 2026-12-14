@@ -128,6 +128,12 @@ def run(
     load_fonts()
     engine = MonitorEngine(audio=AlarmAudio(fallback_beep=QApplication.beep))
     engine.arm_audio(confirm=False)
+    if exit_after is None:  # an installation check looks nothing up
+        from ..barometer import thread_fetcher
+        from .location import start_positioning
+
+        engine.barometer_fetch = thread_fetcher()
+        start_positioning(app, engine)
     win = MainWindow(engine)
     recovered = engine.init()
     win.show()

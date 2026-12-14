@@ -33,4 +33,7 @@ else:
     if sys.platform == "darwin":
         # built once on an Apple-silicon and once on an Intel Mac, then merged into one
         # universal app (scripts/fuse_macos_app.py) and packed into a .dmg
-        app = BUNDLE(coll, name="CO2-Response.app", bundle_identifier="edu.cmu.bme.co2response", version=VERSION)
+        app = BUNDLE(coll, name="CO2-Response.app", bundle_identifier="edu.cmu.bme.co2response", version=VERSION,
+                     # asked once, for the barometric-pressure lookup (co2response/ui/location.py)
+                     info_plist={"NSLocationUsageDescription": "CO2-Response looks up the barometric pressure where the lab is, to convert CO2 % to mmHg.",
+                                 "NSLocationWhenInUseUsageDescription": "CO2-Response looks up the barometric pressure where the lab is, to convert CO2 % to mmHg."})

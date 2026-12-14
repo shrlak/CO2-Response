@@ -453,7 +453,7 @@ The pump draws its sample on the subject's side of the flow sensor, so the SFM33
 7. **Sample flow and flow zero:** cap the mouthpiece. All the pump's flow now goes through the SFM3300, so the flow shown is the sample flow. Aim for about 0.2 L/min: change `PUMP_DUTY` in `config.h`, or send `PUMP 120` (any duty 2–255) from **Settings > Connection**. Still capped, zero the flow in **Settings > Calibration**.
 8. **CO2 zero:** with the pump running, turn the stopcock (T1) to room air (fresh air: outside, or a well-ventilated room) for a minute, then **Settings > Connection > CO2 sensor zero > Zero in room air** (sends `CO2ZERO AIR`; the SprintIR-R takes it as 400 ppm). With nitrogen from the lab, **Zero in nitrogen**.
 9. **Valve switch (before recording):** turn the valve to the bag and back. A **Rebreathing** marker, then an end-of-test marker, appear on the trend: turning it to the bag starts the rebreathing phase and back ends the test, so try it before pressing Record.
-10. **CO2 delay:** record a minute of quiet breathing, open it in **Settings > Recordings** (or run `co2response --analyze file.csv`), and set **Settings > General > CO2 signal delay** to (the analysis's "CO2 delay after expiration starts" − 0.2 s) × 1000 ms.
+10. **CO2 delay:** breathe quietly through the mouthpiece for about a minute, then press **Use measured delay** in **Settings > General** (under **CO2 signal delay**). It sets the delay from how late the CO2 rose in the last clean breaths; press it again after another minute to check that it holds. Offline: open a recording in **Settings > Recordings** (or run `co2response --analyze file.csv`) and use (the analysis's "CO2 delay after expiration starts" − 0.2 s) × 1000 ms.
 10. **Alarm light:** **Settings > Alarms > Test alarm**. The Arduino's LED lights; close the app and within 3 s the LED flashes (the board's watchdog).
 
 #### Firmware settings (`firmware/CO2ResponseR4/config.h`)
@@ -535,7 +535,7 @@ Wiring, firmware upload and first checks are covered in detail, with a wiring di
    - **Flow sensor:** two-point, or enter the datasheet values.
 
    Each channel's card previews the new values live; nothing changes on the monitor until you press **Save**. Saved calibrations are written into every recording.
-7. **Set the barometric pressure** in **Settings > General**. Pittsburgh is usually about 735 mmHg; use the lab's reading. It converts % CO2 to mmHg.
+7. **Check the barometric pressure** in **Settings > General**. It converts % CO2 to mmHg. The app looks it up by itself from the weather where the lab is ([below](#the-barometric-pressure)); enter the lab's elevation there for the closest value, or type the lab's own reading to use that instead.
 8. **Check the alarms.** In **Settings > Alarms**:
    - set the warning limit (default 60 mmHg), the stop limit (default 65 mmHg) and the optional low limit
    - press **Arm audio** until the key turns green
@@ -719,8 +719,18 @@ Every sample goes through these steps, in order:
    - CO2 % to mmHg: P<sub>CO2</sub> = F<sub>CO2</sub>/100 · (P<sub>B</sub> − P<sub>H2O</sub>), where P<sub>B</sub> is the barometric pressure set in Settings > General. The optional BTPS water-vapor correction subtracts 47 mmHg.
    - Pneumotach pressure to flow: flow = k1·ΔP + k2·ΔP·|ΔP| (k1 from the syringe calibration).
    - Optional gas conditions for the pneumotach flow, both off by default ([docs/calibration.md](docs/calibration.md#gas-conditions-and-timing)): volumes at body conditions (BTPS, about ×1.09 at 22 °C), and a bag-gas factor between the Rebreathing and End-of-test markers (a pneumotach calibrated in air over-reads in an oxygen-rich bag).
-   - **CO2 delay:** if a CO2 delay is set (a sidestream analyser's sample line), the flow signals are held back by that much, so each breath's CO2 lines up with its flow.
+   - **CO2 delay:** if a CO2 delay is set (a sidestream analyser's sample line), the flow signals are held back by that much, so each breath's CO2 lines up with its flow. **Use measured delay** (Settings > General) sets it from the last clean breaths: the delay in use plus how much later than 0.2 s (dead-space washout) after expiration starts the CO2 still rises.
 6. **Breath detection** ([§5.8](#58-breath-detection-and-the-numbers)) and the **breath screen** ([§5.7](#57-noise-removal)).
+
+#### The barometric pressure
+
+P<sub>B</sub> scales every CO2 value in mmHg, the alarms included: 760 mmHg where it is really 735 (Pittsburgh's usual) reads 3.4 % high, about 2 mmHg at the 60 mmHg warning limit, and the weather moves it by up to about ±15 mmHg. So the app looks it up by itself (`co2response/barometer.py`, **Settings > General > Barometric pressure lookup**, on by default):
+
+- **Where the lab is,** in this order: the place typed in **Lab location** (a town, or latitude, longitude); this computer's location services (GPS or Wi-Fi: the browser's location, which it asks permission for once; on the desktop, Windows location services, or Qt's positioning on any system when the optional `PySide6-Addons` package is installed); otherwise the city of the internet address (GeoJS). An internet address placed only by its country is not used.
+- **The pressure:** [Open-Meteo](https://open-meteo.com)'s current *surface* pressure there (the pressure at the ground, not a weather map's sea-level pressure), moved to the **Lab elevation** if one is entered (about 0.09 mmHg less per metre up; count about 4 m a storey). Without it the ground's height at the location is used, which is close for a ground-floor lab found by name or by location services. A city found from the internet address can be off by the city's hills (±100 m is ±9 mmHg), so enter the elevation then.
+- **When:** at start, then every 30 minutes, and at once when the location or elevation changes (**Look up now** too). **Never during a recording:** a new value waits until it stops, so a recording has one pressure, and the first row of each recording says where it came from (`BAROMETER 733.1 mmHg looked up: Pittsburgh, Pennsylvania (place, …)`, or `BAROMETER 735 mmHg entered by hand`).
+- **Typing a pressure** in the **Barometric pressure** field turns the lookup off and uses that value. With no internet, the last value stays in use and the screen says why the lookup failed.
+- **Privacy:** only the location, rounded to 0.01° (about 1 km), goes to Open-Meteo; with no place entered and no location services, the internet address goes to GeoJS to find its city. No recording, setting or identifier is sent. Turn the lookup off in a lab where nothing may leave the computer.
 
 ### 5.7 Noise removal
 
@@ -1004,6 +1014,7 @@ co2response/                    the monitor (python -m co2response)
   connection_form.py            the Connection screen's choices, limits and wording, for both front ends
   paths.py                      where settings and sessions are stored (CO2R_HOME overrides)
   keep_awake.py                 keeps the computer awake while a device is connected
+  barometer.py                  looks up the lab's barometric pressure from where it is (place, location services, internet address) and the weather
   jsfmt.py                      number/time formatting that keeps session files stable across versions
   sim/                          physiological model (physiology.py), firmware emulation (core.py), simulation panel controls and situations (controls.py)
   processing/
@@ -1223,8 +1234,8 @@ These are the values the app uses until the [open questions](docs/open-questions
 - **Flow sensor connection:** the sensor clips into Sensirion's evaluation cable, which plugs into the laptop, not the Arduino (`FLOW_ON_ARDUINO 0`). The cable bypasses the USB isolator, so the laptop must run on battery whenever a person is connected.
 - **Sensor calibration:** both sensors use their factory calibration (gain 1). Before a session, zero the SprintIR in room air and check the flow with a 3 L syringe. A calibration-gas check can trim the CO2 gain.
 - **Flow direction:** inspiration reads positive with the SFM3300's arrow pointing towards the subject (`SFM_FLOW_SIGN 1`). Check this on the first breaths.
-- **Sample flow:** 0.15–0.25 L/min (`PUMP_DUTY 140`, about 0.2 L/min, the SprintIR-R datasheet's test flow). Measure it with the mouthpiece capped ([wiring](docs/wiring.md#setting-the-sample-flow-and-zeroing-the-flow-sensor)). The pump draws through the sample port on the subject's side of the flow sensor. So every breath reads slightly too much inspired volume and too little expired volume, by the sample flow.
-- **CO2 delay:** 0 ms by default, as for a mainstream sensor. The SprintIR is sidestream, so its CO2 arrives late: roughly 1.5 s for 1 m of 2.5 mm tubing at 0.2 L/min. Measure the delay from a minute of quiet breathing and enter it in **Settings → General → CO2 signal delay** before trusting the per-breath pairing.
+- **Sample flow:** 0.15–0.25 L/min (`PUMP_DUTY 140`, about 0.2 L/min, the SprintIR-R datasheet's test flow). Measure it with the mouthpiece capped ([wiring](docs/wiring.md#setting-the-sample-flow-and-zeroing-the-flow-sensor)). The pump draws through the sample port on the subject's side of the flow sensor, which adds the sample flow to every reading. **Zero the flow with the mouthpiece still capped and the pump running**: that takes the pump's draw out of every breath, so there is no separate correction to set.
+- **CO2 delay:** 0 ms by default, as for a mainstream sensor. The SprintIR is sidestream, so its CO2 arrives late: roughly 1.5 s for 1 m of 2.5 mm tubing at 0.2 L/min. After a minute of quiet breathing, press **Settings → General → Use measured delay** before trusting the per-breath pairing.
 - **Valve:** manual. The reed switch on the handle reports its position, and the app only alarms. A valve servo is optional (`SERVO_PIN`, off by default).
 - **Capnostream 35:** the app can use this as the CO2 source in place of the SprintIR ([capnostream.md](docs/capnostream.md)). It has not been tried with a real monitor or a real export.
 
@@ -1247,7 +1258,7 @@ These are the values the app uses until the [open questions](docs/open-questions
   All of these are assumptions to confirm with CHOP and the mentors.
 - **Volumes:** as measured, with no BTPS correction and no bag-gas factor unless those are switched on. Which convention to report is a clinical decision.
 - **Noise screen:** a signal-to-noise ratio of 8; a breath without a plateau is partial only if its EtCO2 is also more than 5 mmHg (12 %) under the recent breaths'; outliers over 8 mmHg; flow out of range for over 0.1 s. Loosened after it left out too many normal breaths (the plateau rule, with a sidestream sensor's delay and rounded capnogram). The signal-to-noise ratio stays at 8: noise that trips it already lifts EtCO2 by about 7 mmHg. Check them against real recordings with `--all-breaths` and adjust them in `co2response/processing/denoise.py` if good breaths are still being left out.
-- **Barometric pressure:** 760 mmHg by default; Pittsburgh is usually near 735 mmHg. Set the lab's value in Settings > General.
+- **Barometric pressure:** looked up by itself (Settings > General), see [The barometric pressure](#the-barometric-pressure). 760 mmHg until the first lookup, or when there is no internet; type the lab's reading to use that instead.
 - **LabChart import:** written from LabChart's documented text-export layout. Not yet tried on a real CHOP export.
 
 ### The ADC board (earlier build)

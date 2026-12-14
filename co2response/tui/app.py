@@ -1143,6 +1143,10 @@ def run(
     app = MonitorApp(
         sim=sim, port=port, replay=replay, situation=situation, speed=speed, exit_after=exit_after, graphics=proto is not None, resume=resume, check_updates=exit_after is None
     )
+    if exit_after is None:  # the barometric pressure, from where the lab is (an installation check looks nothing up)
+        from ..barometer import thread_fetcher
+
+        app.engine.barometer_fetch = thread_fetcher()
     app.run()
     if app._last_print:
         print(app._last_print)
